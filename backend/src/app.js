@@ -7,6 +7,7 @@ import projectRoutes from "./routes/project.routes.js";
 import ticketRoutes from "./routes/ticket.routes.js";
 import ticketCommentRoutes from "./routes/ticketComment.routes.js";
 import ticketHistoryRoutes from "./routes/ticketHistory.routes.js";
+import taskRoutes from "./routes/task.routes.js";
 
 import notFound from "./middleware/notFound.middleware.js";
 import errorHandler from "./middleware/error.middleware.js";
@@ -32,6 +33,7 @@ app.use("/api/helpdesk/projects", projectRoutes);
 app.use("/api/helpdesk/tickets", ticketRoutes);
 app.use("/api/helpdesk/tickets", ticketCommentRoutes);
 app.use("/api/helpdesk/tickets", ticketHistoryRoutes);
+app.use("/api/helpdesk/tasks", taskRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
