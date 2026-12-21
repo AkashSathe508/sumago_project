@@ -2,6 +2,8 @@ import {
   addTask,
   fetchAllTasks,
   fetchTaskById,
+  editTask,
+  removeTask,
 } from "../services/task.service.js";
 
 // Create task
@@ -48,6 +50,50 @@ export const getTaskByIdController = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
+      data: task,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Update task
+export const updateTaskController = async (req, res, next) => {
+  try {
+    const task = await editTask(req.params.id, req.body);
+
+    if (!task) {
+      return res.status(404).json({
+        success: false,
+        message: "Task not found",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Task updated successfully",
+      data: task,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Delete task
+export const deleteTaskController = async (req, res, next) => {
+  try {
+    const task = await removeTask(req.params.id);
+
+    if (!task) {
+      return res.status(404).json({
+        success: false,
+        message: "Task not found",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Task deleted successfully",
       data: task,
     });
   } catch (error) {

@@ -4,6 +4,8 @@ import {
   createTaskController,
   getAllTasksController,
   getTaskByIdController,
+  updateTaskController,
+  deleteTaskController,
 } from "../controllers/task.controller.js";
 
 const router = express.Router();
@@ -16,5 +18,9 @@ router.get("/", getAllTasksController);
 
 // Get task by ID
 router.get("/:id", getTaskByIdController);
+
+router.patch("/:id", updateTaskController);
+
+router.delete("/:id", deleteTaskController);
 
 export default router;

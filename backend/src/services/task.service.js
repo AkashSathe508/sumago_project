@@ -2,6 +2,8 @@ import {
   createTask,
   getAllTasks,
   getTaskById,
+  updateTask,
+  deleteTask,
 } from "../models/task.model.js";
 
 const validPriorities = ["low", "medium", "high", "urgent"];
@@ -39,4 +41,37 @@ export const fetchTaskById = async (id) => {
   }
 
   return await getTaskById(id);
+};
+
+export const editTask = async (id, taskData) => {
+  if (!id) {
+    throw new Error("Task ID is required");
+  }
+
+  const validPriorities = ["low", "medium", "high", "urgent"];
+  const validStatuses = ["todo", "in_progress", "review", "completed", "blocked"];
+
+  if (
+    taskData.priority &&
+    !validPriorities.includes(taskData.priority)
+  ) {
+    throw new Error("Invalid task priority");
+  }
+
+  if (
+    taskData.status &&
+    !validStatuses.includes(taskData.status)
+  ) {
+    throw new Error("Invalid task status");
+  }
+
+  return await updateTask(id, taskData);
+};
+
+export const removeTask = async (id) => {
+  if (!id) {
+    throw new Error("Task ID is required");
+  }
+
+  return await deleteTask(id);
 };
