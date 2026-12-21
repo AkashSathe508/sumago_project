@@ -51,18 +51,20 @@ export const getTicketByIdController = async (req, res, next) => {
 };
 
 
+
 export const assignTicketController = async (req, res, next) => {
     try {
-        const { assigned_to } = req.body;
+        const { assigned_to, changed_by } = req.body || {};
 
         const ticket = await assignTicketToUser(
             req.params.id,
-            assigned_to
+            assigned_to,
+            changed_by
         );
 
         res.status(200).json({
             success: true,
-            message: "Ticket assigned successfully",
+            message: "Ticket assigned and history recorded successfully",
             data: ticket
         });
     } catch (error) {
@@ -72,20 +74,26 @@ export const assignTicketController = async (req, res, next) => {
 
 
 
+
+
+
+
 export const updateTicketStatusController = async (req, res, next) => {
     try {
-        const { status } = req.body;
+        const { status, changed_by } = req.body || {};
 
         const ticket = await changeTicketStatus(
             req.params.id,
-            status
+            status,
+            changed_by
         );
 
         res.status(200).json({
             success: true,
-            message: "Ticket status updated successfully",
+            message: "Ticket status updated and history recorded",
             data: ticket
         });
+
     } catch (error) {
         next(error);
     }

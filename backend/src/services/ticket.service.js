@@ -75,14 +75,25 @@ export const fetchTicketById = async (id) => {
 
 
 
-export const assignTicketToUser = async (ticketId, userId) => {
+
+export const assignTicketToUser = async (
+    ticketId,
+    userId,
+    changedBy
+) => {
     if (!userId) {
         const error = new Error("Assigned user ID is required");
         error.statusCode = 400;
         throw error;
     }
 
-    const ticket = await assignTicket(ticketId, userId);
+    if (!changedBy) {
+        const error = new Error("Person making the change is required");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const ticket = await assignTicket(ticketId, userId, changedBy);
 
     if (!ticket) {
         const error = new Error("Ticket not found");
@@ -96,7 +107,12 @@ export const assignTicketToUser = async (ticketId, userId) => {
 
 
 
-export const changeTicketStatus = async (ticketId, status) => {
+
+export const changeTicketStatus = async (
+    ticketId,
+    status,
+    changedBy
+) => {
     const validStatuses = [
         "open",
         "assigned",
@@ -112,7 +128,17 @@ export const changeTicketStatus = async (ticketId, status) => {
         throw error;
     }
 
-    const ticket = await updateTicketStatus(ticketId, status);
+    if (!changedBy) {
+        const error = new Error("Person making the change is required");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const ticket = await updateTicketStatus(
+        ticketId,
+        status,
+        changedBy
+    );
 
     if (!ticket) {
         const error = new Error("Ticket not found");
@@ -122,6 +148,7 @@ export const changeTicketStatus = async (ticketId, status) => {
 
     return ticket;
 };
+
 
 export const changeTicketPriority = async (ticketId, priority) => {
     const validPriorities = ["low", "medium", "high", "urgent"];

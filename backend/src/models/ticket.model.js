@@ -91,23 +91,79 @@ export const getTicketById = async (id) => {
 };
 
 
-export const assignTicket = async (ticketId, userId) => {
-    const query = `
-        UPDATE public.tickets
-        SET
-            assigned_to = $1,
-            status = CASE
-                WHEN status = 'open' THEN 'assigned'
-                ELSE status
-            END,
-            updated_at = NOW()
-        WHERE id = $2
-        RETURNING *
-    `;
 
-    const result = await pool.query(query, [userId, ticketId]);
+export const assignTicket = async (ticketId, userId, changedBy) => {
+    const client = await pool.connect();
 
-    return result.rows[0];
+    try {
+        await client.query("BEGIN");
+
+        // Get the current ticket details
+        const oldResult = await client.query(
+            `SELECT status, assigned_to
+             FROM public.tickets
+             WHERE id = $1::UUID
+             FOR UPDATE`,
+            [ticketId]
+        );
+
+        if (oldResult.rows.length === 0) {
+            await client.query("ROLLBACK");
+            return null;
+        }
+
+        const oldTicket = oldResult.rows[0];
+
+        // Update ticket assignment
+        const updateResult = await client.query(
+            `UPDATE public.tickets
+             SET
+                assigned_to = $1::UUID,
+                status = CASE
+                    WHEN status = 'open' THEN 'assigned'
+                    ELSE status
+                END,
+                updated_at = NOW()
+             WHERE id = $2::UUID
+             RETURNING *`,
+            [userId, ticketId]
+        );
+
+        const updatedTicket = updateResult.rows[0];
+
+        // Insert history record
+        await client.query(
+            `INSERT INTO public.ticket_history (
+                ticket_id,
+                changed_by,
+                old_status,
+                new_status,
+                old_assigned_to,
+                new_assigned_to,
+                remarks
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            [
+                ticketId,
+                changedBy,
+                oldTicket.status,
+                updatedTicket.status,
+                oldTicket.assigned_to,
+                updatedTicket.assigned_to,
+                "Ticket assignment updated"
+            ]
+        );
+
+        await client.query("COMMIT");
+
+        return updatedTicket;
+
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
 };
 
 
