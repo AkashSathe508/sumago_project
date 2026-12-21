@@ -5,6 +5,7 @@ import { helpdesk } from "../controllers/helpdesk.controller.js";
 const router = express.Router();
 
 
-router.get("/helpdesk", helpdesk);
+router.get("/", helpdesk);
+
 
 export default router;
