@@ -149,3 +149,71 @@ export const checkProjectMembership = async (projectId, userId) => {
 };
 
 
+export const addProjectMember = async (projectId, userId) => {
+  const query = `
+    INSERT INTO public.project_members (
+      project_id,
+      user_id
+    )
+    VALUES ($1::UUID, $2::UUID)
+    ON CONFLICT (project_id, user_id) DO NOTHING
+    RETURNING *;
+  `;
+
+  const result = await pool.query(query, [projectId, userId]);
+
+  return result.rows[0] || null;
+};
+
+
+export const getProjectMembers = async (projectId) => {
+  const query = `
+    SELECT
+      pm.id,
+      pm.project_id,
+      pm.user_id,
+      pm.added_at,
+      p.full_name,
+      p.email,
+      p.role,
+      p.department
+    FROM public.project_members pm
+    INNER JOIN public.profiles p
+      ON pm.user_id = p.id
+    WHERE pm.project_id = $1::UUID
+    ORDER BY pm.added_at DESC;
+  `;
+
+  const result = await pool.query(query, [projectId]);
+
+  return result.rows;
+};
+
+
+export const removeProjectMember = async (projectId, userId) => {
+  const query = `
+    DELETE FROM public.project_members
+    WHERE project_id = $1::UUID
+      AND user_id = $2::UUID
+    RETURNING *;
+  `;
+
+  const result = await pool.query(query, [projectId, userId]);
+
+  return result.rows[0] || null;
+};
+
+
+export const getProfileById = async (userId) => {
+  const query = `
+    SELECT id, full_name, email, role
+    FROM public.profiles
+    WHERE id = $1::UUID;
+  `;
+
+  const result = await pool.query(query, [userId]);
+
+  return result.rows[0] || null;
+};
+
+

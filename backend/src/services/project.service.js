@@ -6,9 +6,6 @@ import { deleteProject as removeProject } from "../models/project.model.js";
 import { updateProject as modifyProject } from "../models/project.model.js";
 import { checkProjectMembership } from "../models/project.model.js";
 
-
-
-
 export const fetchAllProjects = async (userId, role) => {
   return await getAllProjects(userId, role);
 };
