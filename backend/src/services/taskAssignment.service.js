@@ -1,6 +1,10 @@
 import { assignTask } from "../models/task.model.js";
 
-export const assignTaskToUser = async (taskId, assignedTo) => {
+export const assignTaskToUser = async (
+  taskId,
+  assignedTo,
+  changedBy
+) => {
   if (!taskId) {
     throw new Error("Task ID is required");
   }
@@ -9,5 +13,9 @@ export const assignTaskToUser = async (taskId, assignedTo) => {
     throw new Error("Assigned user ID is required");
   }
 
-  return await assignTask(taskId, assignedTo);
+  if (!changedBy) {
+    throw new Error("Changed by user ID is required");
+  }
+
+  return await assignTask(taskId, assignedTo, changedBy);
 };

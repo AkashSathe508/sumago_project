@@ -3,8 +3,9 @@ import { assignTaskToUser } from "../services/taskAssignment.service.js";
 export const assignTaskController = async (req, res, next) => {
   try {
     const task = await assignTaskToUser(
-      req.params.id,
-      req.body.assigned_to
+        req.params.id,
+        req.body.assigned_to,
+        req.profile.id
     );
 
     if (!task) {

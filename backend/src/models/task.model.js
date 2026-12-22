@@ -1,4 +1,5 @@
 import pool from "../config/db.js";
+import { createTaskHistory } from "./taskHistory.model.js";
 
 // Create a task
 export const createTask = async (taskData) => {
@@ -142,21 +143,61 @@ export const deleteTask = async (id) => {
 };
 
 export const assignTask = async (taskId, assignedTo, changedBy) => {
-  const query = `
-    UPDATE public.tasks
-    SET
-      assigned_to = $2::UUID,
-      updated_at = NOW()
-    WHERE id = $1::UUID
-    RETURNING *;
-  `;
+  const client = await pool.connect();
 
-  const result = await pool.query(query, [
-    taskId,
-    assignedTo,
-  ]);
+  try {
+    await client.query("BEGIN");
 
-  return result.rows[0];
+    // Get existing assignment
+    const oldResult = await client.query(
+      `SELECT assigned_to
+       FROM public.tasks
+       WHERE id = $1::UUID
+       FOR UPDATE`,
+      [taskId]
+    );
+
+    if (oldResult.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    const oldAssignedTo = oldResult.rows[0].assigned_to;
+
+    // Update assignment
+    const updateResult = await client.query(
+      `UPDATE public.tasks
+       SET assigned_to = $2::UUID,
+           updated_at = NOW()
+       WHERE id = $1::UUID
+       RETURNING *`,
+      [taskId, assignedTo]
+    );
+
+    const updatedTask = updateResult.rows[0];
+
+    // Record history only when assignment changes
+    if (oldAssignedTo !== updatedTask.assigned_to) {
+      await createTaskHistory(client, {
+        task_id: taskId,
+        changed_by: changedBy,
+        action: "assigned",
+        old_value: oldAssignedTo,
+        new_value: updatedTask.assigned_to,
+        remarks: "Task assignment updated",
+      });
+    }
+
+    await client.query("COMMIT");
+
+    return updatedTask;
+
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 export const updateTaskStatus = async (taskId, status) => {
