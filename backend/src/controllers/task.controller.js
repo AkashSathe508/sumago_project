@@ -5,6 +5,8 @@ import {
   editTask,
   removeTask,
   changeTaskStatus,
+  fetchTaskHistory,
+  restoreTaskService,
 } from "../services/task.service.js";
 
 // Create task
@@ -64,7 +66,11 @@ export const getTaskByIdController = async (req, res, next) => {
 // Update task
 export const updateTaskController = async (req, res, next) => {
   try {
-    const task = await editTask(req.params.id, req.body);
+    const task = await editTask(
+      req.params.id,
+      req.body,
+      req.profile.id
+    );
 
     if (!task) {
       return res.status(404).json({
@@ -86,7 +92,10 @@ export const updateTaskController = async (req, res, next) => {
 // Delete task
 export const deleteTaskController = async (req, res, next) => {
   try {
-    const task = await removeTask(req.params.id);
+    const task = await removeTask(
+      req.params.id,
+      req.profile.id
+    );
 
     if (!task) {
       return res.status(404).json({
@@ -108,8 +117,9 @@ export const updateTaskStatusController = async (req, res, next) => {
   try {
     const task = await changeTaskStatus(
       req.params.id,
-      req.body.status
-    );
+      req.body.status,
+      req.profile.id
+  );
 
     if (!task) {
       return res.status(404).json({
@@ -121,6 +131,45 @@ export const updateTaskStatusController = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: "Task status updated successfully",
+      data: task,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+// Get task history
+export const getTaskHistoryController = async (req, res, next) => {
+  try {
+    const history = await fetchTaskHistory(req.params.id);
+
+    res.status(200).json({
+      success: true,
+      count: history.length,
+      data: history,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+
+export const restoreTaskController = async (req, res, next) => {
+  try {
+    const task = await restoreTaskService(
+      req.params.id,
+      req.profile.id
+    );
+
+    if (!task) {
+      return res.status(404).json({
+        success: false,
+        message: "Task not found or is not deleted",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Task restored successfully",
       data: task,
     });
   } catch (error) {

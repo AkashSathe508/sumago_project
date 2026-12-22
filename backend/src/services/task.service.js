@@ -5,7 +5,10 @@ import {
   updateTask,
   deleteTask,
   updateTaskStatus,
+  restoreTask,
 } from "../models/task.model.js";
+
+import { getTaskHistory } from "../models/taskHistory.model.js";
 
 const validPriorities = ["low", "medium", "high", "urgent"];
 const validStatuses = ["todo", "in_progress", "review", "completed", "blocked"];
@@ -44,13 +47,25 @@ export const fetchTaskById = async (id) => {
   return await getTaskById(id);
 };
 
-export const editTask = async (id, taskData) => {
+
+export const editTask = async (id, taskData, changedBy) => {
   if (!id) {
     throw new Error("Task ID is required");
   }
 
+  if (!changedBy) {
+    throw new Error("Changed by user ID is required");
+  }
+
   const validPriorities = ["low", "medium", "high", "urgent"];
-  const validStatuses = ["todo", "in_progress", "review", "completed", "blocked"];
+
+  const validStatuses = [
+    "todo",
+    "in_progress",
+    "review",
+    "completed",
+    "blocked",
+  ];
 
   if (
     taskData.priority &&
@@ -66,19 +81,35 @@ export const editTask = async (id, taskData) => {
     throw new Error("Invalid task status");
   }
 
-  return await updateTask(id, taskData);
+  return await updateTask(id, taskData, changedBy);
 };
 
-export const removeTask = async (id) => {
+export const removeTask = async (id, deletedBy) => {
   if (!id) {
     throw new Error("Task ID is required");
   }
 
-  return await deleteTask(id);
+  if (!deletedBy) {
+    throw new Error("Deleted by user ID is required");
+  }
+
+  return await deleteTask(id, deletedBy);
 };
 
-export const changeTaskStatus = async (taskId, status) => {
-  const validStatuses = [
+export const changeTaskStatus = async (taskId, status, changedBy) => {
+  if (!taskId) {
+    throw new Error("Task ID is required");
+  }
+
+  if (!status) {
+    throw new Error("Status is required");
+  }
+
+  if (!changedBy) {
+    throw new Error("Changed by user ID is required");
+  }
+
+  const allowedStatuses = [
     "todo",
     "in_progress",
     "review",
@@ -86,13 +117,31 @@ export const changeTaskStatus = async (taskId, status) => {
     "blocked",
   ];
 
+  if (!allowedStatuses.includes(status)) {
+    throw new Error("Invalid task status");
+  }
+
+  return await updateTaskStatus(taskId, status, changedBy);
+};
+
+export const fetchTaskHistory = async (taskId) => {
   if (!taskId) {
     throw new Error("Task ID is required");
   }
 
-  if (!validStatuses.includes(status)) {
-    throw new Error("Invalid task status");
+  return await getTaskHistory(taskId);
+};
+
+
+export const restoreTaskService = async (id, restoredBy) => {
+  if (!id) {
+    throw new Error("Task ID is required");
   }
 
-  return await updateTaskStatus(taskId, status);
+  if (!restoredBy) {
+    throw new Error("Restored by user ID is required");
+  }
+
+  return await restoreTask(id, restoredBy);
 };
+

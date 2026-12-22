@@ -1,3 +1,4 @@
+
 import pool from "../config/db.js";
 
 export const getCalendarTasks = async (startDate, endDate) => {
@@ -18,7 +19,8 @@ export const getCalendarTasks = async (startDate, endDate) => {
     LEFT JOIN public.projects pr
       ON t.project_id = pr.id
     WHERE
-      t.due_date >= $1::DATE
+      t.is_deleted = FALSE
+      AND t.due_date >= $1::DATE
       AND t.due_date <= $2::DATE
     ORDER BY t.due_date ASC;
   `;

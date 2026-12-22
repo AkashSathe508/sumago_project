@@ -7,6 +7,8 @@ import {
   updateTaskController,
   deleteTaskController,
   updateTaskStatusController,
+  getTaskHistoryController,
+  restoreTaskController,
   
 } from "../controllers/task.controller.js";
 
@@ -30,5 +32,9 @@ router.delete("/:id", deleteTaskController);
 router.patch("/:id/assign", assignTaskController);
 
 router.patch("/:id/status", updateTaskStatusController);
+
+router.get("/:id/history", getTaskHistoryController);
+
+router.patch("/:id/restore", restoreTaskController);
 
 export default router;
