@@ -11,6 +11,8 @@ import taskRoutes from "./routes/task.routes.js";
 import subtaskRoutes from "./routes/subtask.routes.js";
 import taskCommentRoutes from "./routes/taskComment.routes.js";
 import attachmentRoutes from "./routes/attachment.routes.js";
+import kanbanRoutes from "./routes/kanban.routes.js";
+import calendarRoutes from "./routes/calendar.routes.js";
 
 import notFound from "./middleware/notFound.middleware.js";
 import errorHandler from "./middleware/error.middleware.js";
@@ -40,6 +42,8 @@ app.use("/api/helpdesk/tasks", taskRoutes);
 app.use("/api/helpdesk/tasks", subtaskRoutes);
 app.use("/api/helpdesk/tasks", taskCommentRoutes);
 app.use("/api/helpdesk", attachmentRoutes);
+app.use("/api/helpdesk/projects", kanbanRoutes);
+app.use("/api/helpdesk/calendar", calendarRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
