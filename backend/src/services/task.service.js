@@ -4,6 +4,7 @@ import {
   getTaskById,
   updateTask,
   deleteTask,
+  updateTaskStatus,
 } from "../models/task.model.js";
 
 const validPriorities = ["low", "medium", "high", "urgent"];
@@ -74,4 +75,24 @@ export const removeTask = async (id) => {
   }
 
   return await deleteTask(id);
+};
+
+export const changeTaskStatus = async (taskId, status) => {
+  const validStatuses = [
+    "todo",
+    "in_progress",
+    "review",
+    "completed",
+    "blocked",
+  ];
+
+  if (!taskId) {
+    throw new Error("Task ID is required");
+  }
+
+  if (!validStatuses.includes(status)) {
+    throw new Error("Invalid task status");
+  }
+
+  return await updateTaskStatus(taskId, status);
 };

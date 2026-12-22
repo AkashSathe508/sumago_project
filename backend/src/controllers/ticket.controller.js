@@ -8,18 +8,20 @@ import { addTicket,
 } from "../services/ticket.service.js";
 
 export const createTicketController = async (req, res, next) => {
-    try {
-        const ticket = await addTicket(req.body);
+  try {
+    const ticket = await createTicketService({
+      ...req.body,
+      raised_by: req.profile.id,
+    });
 
-        res.status(201).json({
-            success: true,
-            message: "Ticket created successfully",
-            data: ticket
-        });
-
-    } catch (error) {
-        next(error);
-    }
+    res.status(201).json({
+      success: true,
+      message: "Ticket created successfully",
+      data: ticket,
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 
@@ -53,25 +55,31 @@ export const getTicketByIdController = async (req, res, next) => {
 
 
 export const assignTicketController = async (req, res, next) => {
-    try {
-        const { assigned_to, changed_by } = req.body || {};
+  try {
+    const { assigned_to } = req.body;
 
-        const ticket = await assignTicketToUser(
-            req.params.id,
-            assigned_to,
-            changed_by
-        );
+    const ticket = await assignTicketToUser(
+      req.params.id,
+      assigned_to,
+      req.profile.id
+    );
 
-        res.status(200).json({
-            success: true,
-            message: "Ticket assigned and history recorded successfully",
-            data: ticket
-        });
-    } catch (error) {
-        next(error);
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        message: "Ticket not found",
+      });
     }
-};
 
+    res.status(200).json({
+      success: true,
+      message: "Ticket assigned successfully",
+      data: ticket,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 
 
@@ -79,26 +87,31 @@ export const assignTicketController = async (req, res, next) => {
 
 
 export const updateTicketStatusController = async (req, res, next) => {
-    try {
-        const { status, changed_by } = req.body || {};
+  try {
+    const { status } = req.body;
 
-        const ticket = await changeTicketStatus(
-            req.params.id,
-            status,
-            changed_by
-        );
+    const ticket = await changeTicketStatus(
+      req.params.id,
+      status,
+      req.profile.id
+    );
 
-        res.status(200).json({
-            success: true,
-            message: "Ticket status updated and history recorded",
-            data: ticket
-        });
-
-    } catch (error) {
-        next(error);
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        message: "Ticket not found",
+      });
     }
-};
 
+    res.status(200).json({
+      success: true,
+      message: "Ticket status updated successfully",
+      data: ticket,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 export const updateTicketPriorityController = async (req, res, next) => {
     try {

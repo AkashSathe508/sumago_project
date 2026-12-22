@@ -5,30 +5,21 @@ import {
 } from "../services/ticketComment.service.js";
 
 export const createTicketCommentController = async (req, res, next) => {
-    try {
-        const { user_id, comment } = req.body || {};
+  try {
+    const comment = await addTicketComment({
+      ...req.body,
+      ticket_id: req.params.id,
+      user_id: req.profile.id,
+    });
 
-        if (!user_id) {
-            return res.status(400).json({
-                success: false,
-                message: "User ID is required"
-            });
-        }
-
-        const result = await addTicketComment(
-            req.params.id,
-            user_id,
-            comment
-        );
-
-        res.status(201).json({
-            success: true,
-            message: "Comment added successfully",
-            data: result
-        });
-    } catch (error) {
-        next(error);
-    }
+    res.status(201).json({
+      success: true,
+      message: "Comment added successfully",
+      data: comment,
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 export const getTicketCommentsController = async (req, res, next) => {

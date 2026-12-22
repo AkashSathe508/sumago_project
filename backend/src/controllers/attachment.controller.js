@@ -7,9 +7,9 @@ import {
 export const uploadAttachmentController = async (req, res, next) => {
   try {
     const attachment = await uploadAttachment(req.file, {
-      ...req.body,
       ticket_id: req.params.ticketId || null,
       task_id: req.params.taskId || null,
+      uploaded_by: req.profile.id,
     });
 
     res.status(201).json({
@@ -45,9 +45,16 @@ export const getAttachmentsController = async (req, res, next) => {
 // Generate temporary download URL
 export const downloadAttachmentController = async (req, res, next) => {
   try {
-    const { filePath } = req.body;
+    const { attachmentId } = req.params;
 
-    const signedUrl = await generateAttachmentUrl(filePath);
+    const signedUrl = await generateAttachmentUrl(attachmentId,req.profile.id);
+
+    if (!signedUrl) {
+      return res.status(404).json({
+        success: false,
+        message: "Attachment not found",
+      });
+    }
 
     res.status(200).json({
       success: true,

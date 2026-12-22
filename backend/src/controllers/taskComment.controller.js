@@ -9,6 +9,7 @@ export const createTaskCommentController = async (req, res, next) => {
     const comment = await addTaskComment({
       ...req.body,
       task_id: req.params.taskId,
+      user_id: req.profile.id,
     });
 
     res.status(201).json({

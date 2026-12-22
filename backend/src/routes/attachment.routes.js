@@ -32,9 +32,8 @@ router.get(
 
 
 // Generate download URL
-router.post(
-  "/attachments/download",
+router.get(
+  "/attachments/:attachmentId/download",
   downloadAttachmentController
 );
-
 export default router;

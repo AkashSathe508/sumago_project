@@ -109,14 +109,37 @@ export const getAttachments = async (filters) => {
   return result.rows;
 };
 
-export const generateAttachmentUrl = async (filePath) => {
-  if (!filePath) {
-    throw new Error("File path is required");
+export const generateAttachmentUrl = async (attachmentId, userId) => {
+  if (!attachmentId || !userId) {
+    throw new Error("Attachment ID and user ID are required");
   }
+
+  const query = `
+    SELECT a.file_path
+    FROM public.attachments a
+    LEFT JOIN public.tasks t ON a.task_id = t.id
+    LEFT JOIN public.tickets tk ON a.ticket_id = tk.id
+    WHERE a.id = $1::UUID
+      AND (
+        a.uploaded_by = $2::UUID
+        OR t.created_by = $2::UUID
+        OR t.assigned_to = $2::UUID
+        OR tk.raised_by = $2::UUID
+        OR tk.assigned_to = $2::UUID
+      );
+  `;
+
+  const result = await pool.query(query, [attachmentId, userId]);
+
+  if (result.rows.length === 0) {
+    return null;
+  }
+
+  const filePath = result.rows[0].file_path;
 
   const { data, error } = await supabase.storage
     .from(BUCKET_NAME)
-    .createSignedUrl(filePath, 60 * 10);
+    .createSignedUrl(filePath, 600);
 
   if (error) {
     throw error;

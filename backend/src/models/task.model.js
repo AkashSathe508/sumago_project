@@ -140,3 +140,41 @@ export const deleteTask = async (id) => {
   const result = await pool.query(query, [id]);
   return result.rows[0];
 };
+
+export const assignTask = async (taskId, assignedTo, changedBy) => {
+  const query = `
+    UPDATE public.tasks
+    SET
+      assigned_to = $2::UUID,
+      updated_at = NOW()
+    WHERE id = $1::UUID
+    RETURNING *;
+  `;
+
+  const result = await pool.query(query, [
+    taskId,
+    assignedTo,
+  ]);
+
+  return result.rows[0];
+};
+
+export const updateTaskStatus = async (taskId, status) => {
+  const query = `
+    UPDATE public.tasks
+    SET
+      status = $2::VARCHAR(30),
+      completed_at = CASE
+        WHEN $2::VARCHAR(30) = 'completed'
+          THEN COALESCE(completed_at, NOW())
+        ELSE NULL
+      END,
+      updated_at = NOW()
+    WHERE id = $1::UUID
+    RETURNING *;
+  `;
+
+  const result = await pool.query(query, [taskId, status]);
+
+  return result.rows[0];
+};
