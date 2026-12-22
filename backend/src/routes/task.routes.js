@@ -14,6 +14,8 @@ import {
 
 import { assignTaskController } from "../controllers/taskAssignment.controller.js";
 
+import { authorizeRoles } from "../middleware/role.middleware.js";
+
 const router = express.Router();
 
 // Create task
@@ -27,14 +29,26 @@ router.get("/:id", getTaskByIdController);
 
 router.patch("/:id", updateTaskController);
 
-router.delete("/:id", deleteTaskController);
+router.delete(
+  "/:id",
+  authorizeRoles("admin", "manager"),
+  deleteTaskController
+);
 
-router.patch("/:id/assign", assignTaskController);
+router.patch(
+  "/:id/assign",
+  authorizeRoles("admin", "manager"),
+  assignTaskController
+);
 
 router.patch("/:id/status", updateTaskStatusController);
 
 router.get("/:id/history", getTaskHistoryController);
 
-router.patch("/:id/restore", restoreTaskController);
+router.patch(
+  "/:id/restore",
+  authorizeRoles("admin", "manager"),
+  restoreTaskController
+);
 
 export default router;

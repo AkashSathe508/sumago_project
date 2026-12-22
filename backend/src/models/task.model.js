@@ -83,18 +83,21 @@ export const createTask = async (taskData) => {
 
 
 // Get all tasks
-
 export const getAllTasks = async () => {
   const query = `
     SELECT
       t.*,
       creator.full_name AS created_by_name,
       assignee.full_name AS assigned_to_name,
-      p.project_name
+      p.project_name,
+      p.manager_id
     FROM public.tasks t
-    LEFT JOIN public.profiles creator ON t.created_by = creator.id
-    LEFT JOIN public.profiles assignee ON t.assigned_to = assignee.id
-    LEFT JOIN public.projects p ON t.project_id = p.id
+    LEFT JOIN public.profiles creator
+      ON t.created_by = creator.id
+    LEFT JOIN public.profiles assignee
+      ON t.assigned_to = assignee.id
+    LEFT JOIN public.projects p
+      ON t.project_id = p.id
     WHERE t.is_deleted = FALSE
     ORDER BY t.created_at DESC;
   `;
@@ -492,4 +495,16 @@ export const restoreTask = async (id, restoredBy) => {
   } finally {
     client.release();
   }
+};
+
+export const getTaskForRestore = async (id) => {
+  const query = `
+    SELECT *
+    FROM public.tasks
+    WHERE id = $1::UUID
+      AND is_deleted = TRUE;
+  `;
+
+  const result = await pool.query(query, [id]);
+  return result.rows[0];
 };

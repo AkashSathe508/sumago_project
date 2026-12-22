@@ -6,6 +6,7 @@ import {
   deleteTask,
   updateTaskStatus,
   restoreTask,
+  getTaskForRestore 
 } from "../models/task.model.js";
 
 import { getTaskHistory } from "../models/taskHistory.model.js";
@@ -143,5 +144,13 @@ export const restoreTaskService = async (id, restoredBy) => {
   }
 
   return await restoreTask(id, restoredBy);
+};
+
+export const fetchTaskForRestore = async (id) => {
+  if (!id) {
+    throw new Error("Task ID is required");
+  }
+
+  return await getTaskForRestore(id);
 };
 

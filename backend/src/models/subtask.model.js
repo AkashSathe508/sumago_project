@@ -112,3 +112,14 @@ export const deleteSubtask = async (id) => {
   const result = await pool.query(query, [id]);
   return result.rows[0];
 };
+
+export const getSubtaskById = async (id) => {
+  const query = `
+    SELECT *
+    FROM public.subtasks
+    WHERE id = $1::UUID;
+  `;
+
+  const result = await pool.query(query, [id]);
+  return result.rows[0];
+};

@@ -2,7 +2,8 @@ import {
   createSubtask,
   getSubtasksByTaskId,
    updateSubtask,
-   deleteSubtask
+   deleteSubtask,
+   getSubtaskById
 } from "../models/subtask.model.js";
 
 const validStatuses = ["todo", "in_progress", "completed", "blocked"];
@@ -53,4 +54,12 @@ export const removeSubtask = async (id) => {
   }
 
   return await deleteSubtask(id);
+};
+
+export const fetchSubtaskById = async (id) => {
+  if (!id) {
+    throw new Error("Subtask ID is required");
+  }
+
+  return await getSubtaskById(id);
 };

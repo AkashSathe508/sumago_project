@@ -20,6 +20,7 @@ import notFound from "./middleware/notFound.middleware.js";
 import errorHandler from "./middleware/error.middleware.js";
 import { authenticateUser } from "./middleware/auth.middleware.js";
 import { attachUserProfile } from "./middleware/profile.middleware.js";
+import { authorizeRoles } from "./middleware/role.middleware.js";
 
 const app = express();
 
@@ -54,7 +55,12 @@ app.get(
     }
 );
 // Authentication middleware
-app.use("/api/helpdesk", authenticateUser, attachUserProfile);
+app.use(
+  "/api/helpdesk",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("admin", "manager", "employee")
+);
 
 // 4. Application routes
 

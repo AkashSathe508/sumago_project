@@ -1,26 +1,30 @@
 
 import pool from "../config/db.js";
 
-export const getAllProjects = async () => {
-    const query = `
-        SELECT
-            id,
-            project_name,
-            description,
-            manager_id,
-            status,
-            start_date,
-            end_date,
-            created_at
-        FROM public.projects
-        ORDER BY created_at DESC
-    `;
+export const getAllProjects = async (userId, role) => {
+  const query = `
+    SELECT DISTINCT
+      p.*,
+      manager.full_name AS manager_name
+    FROM public.projects p
+    LEFT JOIN public.profiles manager
+      ON p.manager_id = manager.id
+    LEFT JOIN public.project_members pm
+      ON p.id = pm.project_id
+    WHERE
+      p.is_deleted = FALSE
+      AND (
+        $2 = 'admin'
+        OR ($2 = 'manager' AND p.manager_id = $1::UUID)
+        OR ($2 = 'employee' AND pm.user_id = $1::UUID)
+      )
+    ORDER BY p.created_at DESC;
+  `;
 
-    const result = await pool.query(query);
+  const result = await pool.query(query, [userId, role]);
 
-    return result.rows;
+  return result.rows;
 };
-
 
 export const createProject = async (projectData) => {
     const {
@@ -62,15 +66,16 @@ export const createProject = async (projectData) => {
 
 
 export const getProjectById = async (id) => {
-    const query = `
-        SELECT *
-        FROM public.projects
-        WHERE id = $1
-    `;
+  const query = `
+    SELECT *
+    FROM public.projects
+    WHERE id = $1::UUID
+      AND is_deleted = FALSE;
+  `;
 
-    const result = await pool.query(query, [id]);
+  const result = await pool.query(query, [id]);
 
-    return result.rows[0];
+  return result.rows[0];
 };
 
 
@@ -113,18 +118,34 @@ export const updateProject = async (id, projectData) => {
     return result.rows[0];
 };
 
-
-
 export const deleteProject = async (id) => {
-    const query = `
-        DELETE FROM public.projects
-        WHERE id = $1
-        RETURNING *
-    `;
+  const query = `
+    UPDATE public.projects
+    SET
+      is_deleted = TRUE,
+      updated_at = NOW()
+    WHERE id = $1::UUID
+      AND is_deleted = FALSE
+    RETURNING *;
+  `;
 
-    const result = await pool.query(query, [id]);
+  const result = await pool.query(query, [id]);
 
-    return result.rows[0];
+  return result.rows[0];
+};
+
+export const checkProjectMembership = async (projectId, userId) => {
+  const query = `
+    SELECT 1
+    FROM public.project_members
+    WHERE project_id = $1::UUID
+      AND user_id = $2::UUID
+    LIMIT 1;
+  `;
+
+  const result = await pool.query(query, [projectId, userId]);
+
+  return result.rows.length > 0;
 };
 
 

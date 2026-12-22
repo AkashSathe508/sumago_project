@@ -109,27 +109,18 @@ export const getAttachments = async (filters) => {
   return result.rows;
 };
 
-export const generateAttachmentUrl = async (attachmentId, userId) => {
-  if (!attachmentId || !userId) {
-    throw new Error("Attachment ID and user ID are required");
+export const generateAttachmentUrl = async (attachmentId) => {
+  if (!attachmentId) {
+    throw new Error("Attachment ID is required");
   }
 
   const query = `
-    SELECT a.file_path
-    FROM public.attachments a
-    LEFT JOIN public.tasks t ON a.task_id = t.id
-    LEFT JOIN public.tickets tk ON a.ticket_id = tk.id
-    WHERE a.id = $1::UUID
-      AND (
-        a.uploaded_by = $2::UUID
-        OR t.created_by = $2::UUID
-        OR t.assigned_to = $2::UUID
-        OR tk.raised_by = $2::UUID
-        OR tk.assigned_to = $2::UUID
-      );
+    SELECT file_path
+    FROM public.attachments
+    WHERE id = $1::UUID;
   `;
 
-  const result = await pool.query(query, [attachmentId, userId]);
+  const result = await pool.query(query, [attachmentId]);
 
   if (result.rows.length === 0) {
     return null;
@@ -146,4 +137,20 @@ export const generateAttachmentUrl = async (attachmentId, userId) => {
   }
 
   return data.signedUrl;
+};
+
+export const fetchAttachmentById = async (attachmentId) => {
+  if (!attachmentId) {
+    throw new Error("Attachment ID is required");
+  }
+
+  const query = `
+    SELECT *
+    FROM public.attachments
+    WHERE id = $1::UUID;
+  `;
+
+  const result = await pool.query(query, [attachmentId]);
+
+  return result.rows[0];
 };

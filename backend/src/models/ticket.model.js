@@ -51,7 +51,8 @@ export const getAllTickets = async () => {
             t.*,
             p.full_name AS raised_by_name,
             a.full_name AS assigned_to_name,
-            pr.project_name
+            pr.project_name,
+            pr.manager_id
         FROM public.tickets t
         LEFT JOIN public.profiles p
             ON t.raised_by = p.id
