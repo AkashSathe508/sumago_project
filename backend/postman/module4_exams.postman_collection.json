@@ -1,0 +1,317 @@
+{
+  "info": {
+    "name": "Module 4 - Spardha Pariksha API",
+    "description": "Postman collection for Module 4: Spardha Pariksha (Unified Work & Learning Platform).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "studentToken", "value": "" },
+    { "key": "writerToken", "value": "" },
+    { "key": "examId", "value": "" },
+    { "key": "noteId", "value": "" },
+    { "key": "testId", "value": "" },
+    { "key": "attemptId", "value": "" },
+    { "key": "resultId", "value": "" },
+    { "key": "blogId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Public (Visitor)",
+      "item": [
+        {
+          "name": "List Published Exams",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams?category=State&q=MPSC&page=1&limit=10"
+          }
+        },
+        {
+          "name": "List Exam Categories",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/categories"
+          }
+        },
+        {
+          "name": "Exam Calendar Dates",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/dates?month=12&year=2026"
+          }
+        },
+        {
+          "name": "Closing Soon Exams",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/closing-soon?days=7"
+          }
+        },
+        {
+          "name": "Daily GK Posts",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/gk"
+          }
+        },
+        {
+          "name": "List Published Blogs",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/blogs?page=1&limit=10"
+          }
+        },
+        {
+          "name": "Get Published Blog",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/blogs/{{blogId}}"
+          }
+        },
+        {
+          "name": "Get Published Exam Details",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/{{examId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Student",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{studentToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "Follow Exam",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/exams/{{examId}}/follow"
+          }
+        },
+        {
+          "name": "Unfollow Exam",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/exams/{{examId}}/follow"
+          }
+        },
+        {
+          "name": "List Notes",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/notes?exam_id={{examId}}"
+          }
+        },
+        {
+          "name": "Get Note PDF Signed URL",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/notes/{{noteId}}/download"
+          }
+        },
+        {
+          "name": "List Videos",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/videos?exam_id={{examId}}"
+          }
+        },
+        {
+          "name": "List Tests",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/tests"
+          }
+        },
+        {
+          "name": "Start or Resume Test",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/tests/{{testId}}"
+          }
+        },
+        {
+          "name": "Start Today's Daily Quiz",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/quiz/today"
+          }
+        },
+        {
+          "name": "Submit Test",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"attempt_id\": \"{{attemptId}}\",\n  \"answers\": {\n    \"<question-uuid>\": \"A\"\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/exams/tests/{{testId}}/submit"
+          }
+        },
+        {
+          "name": "View Result & Explanations",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/results/{{resultId}}"
+          }
+        },
+        {
+          "name": "Student Dashboard",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/me/dashboard"
+          }
+        },
+        {
+          "name": "Home Summary",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/summary"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin / Content Writer",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{writerToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "Create Exam",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"MPSC Rajyaseva\",\n  \"short_name\": \"MPSC\",\n  \"category\": \"State\",\n  \"conducted_by\": \"MPSC\",\n  \"official_link\": \"https://mpsc.gov.in\",\n  \"status\": \"published\"\n}"
+            },
+            "url": "{{baseUrl}}/api/exams/admin/exams"
+          }
+        },
+        {
+          "name": "Update Exam",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"published\"\n}" },
+            "url": "{{baseUrl}}/api/exams/admin/exams/{{examId}}"
+          }
+        },
+        {
+          "name": "Create Exam Date",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exam_id\": \"{{examId}}\",\n  \"date_type\": \"last_date\",\n  \"date\": \"2026-12-27\",\n  \"official_link\": \"https://mpsc.gov.in\"\n}"
+            },
+            "url": "{{baseUrl}}/api/exams/admin/dates"
+          }
+        },
+        {
+          "name": "Create Note (Optional PDF)",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "exam_id", "value": "{{examId}}", "type": "text" },
+                { "key": "subject", "value": "Polity", "type": "text" },
+                { "key": "topic", "value": "Preamble", "type": "text" },
+                { "key": "title", "value": "Preamble Notes", "type": "text" },
+                { "key": "content", "value": "<p>Key articles</p>", "type": "text" },
+                { "key": "pdf", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/exams/admin/notes"
+          }
+        },
+        {
+          "name": "Create Video",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exam_id\": \"{{examId}}\",\n  \"subject\": \"Polity\",\n  \"topic\": \"Preamble\",\n  \"title\": \"Preamble Revision\",\n  \"youtube_url\": \"https://youtu.be/dQw4w9WgXcQ\"\n}"
+            },
+            "url": "{{baseUrl}}/api/exams/admin/videos"
+          }
+        },
+        {
+          "name": "Create Question",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exam_id\": \"{{examId}}\",\n  \"topic\": \"Polity\",\n  \"question\": \"Who is the Chairman of Rajya Sabha?\",\n  \"option_a\": \"President\",\n  \"option_b\": \"Vice President\",\n  \"option_c\": \"Prime Minister\",\n  \"option_d\": \"Speaker\",\n  \"correct_option\": \"B\",\n  \"explanation\": \"Article 64\",\n  \"difficulty\": \"easy\"\n}"
+            },
+            "url": "{{baseUrl}}/api/exams/admin/questions"
+          }
+        },
+        {
+          "name": "Upload Questions Excel",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "exam_id", "value": "{{examId}}", "type": "text" },
+                { "key": "file", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/exams/admin/questions/upload"
+          }
+        },
+        {
+          "name": "Create Test",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exam_id\": \"{{examId}}\",\n  \"title\": \"Polity Mini Test\",\n  \"type\": \"mini\",\n  \"minutes\": 10,\n  \"negative_mark\": 0.25,\n  \"question_ids\": []\n}"
+            },
+            "url": "{{baseUrl}}/api/exams/admin/tests"
+          }
+        },
+        {
+          "name": "Create GK Post",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date\": \"2026-12-24\",\n  \"category\": \"national\",\n  \"title\": \"National Update\",\n  \"content\": \"Summary of national event.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/exams/admin/gk"
+          }
+        },
+        {
+          "name": "Create Blog",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "Revision Strategy", "type": "text" },
+                { "key": "content", "value": "<p>Stay consistent.</p>", "type": "text" },
+                { "key": "status", "value": "published", "type": "text" },
+                { "key": "image", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/exams/admin/blogs"
+          }
+        }
+      ]
+    }
+  ]
+}
