@@ -1,45 +1,30 @@
-
 import {
   addMemberToProject,
   fetchProjectMembers,
   removeMemberFromProject,
 } from "../services/projectMember.service.js";
-
+import { fetchProjectById } from "../services/project.service.js";
+import { canAccessProject } from "../utils/authorization.js";
 import {
-  isProjectManager,
-  isProjectMember,
-  fetchProjectById,
-} from "../services/project.service.js";
-
-// Check whether the logged-in user can access this project
-const checkProjectAccess = async (projectId, req) => {
-  const role = req.profile.role;
-  const userId = req.profile.id;
-
-  if (role === "admin") return true;
-
-  if (role === "manager") {
-    return await isProjectManager(projectId, userId);
-  }
-
-  if (role === "employee") {
-    return await isProjectMember(projectId, userId);
-  }
-
-  return false;
-};
-
+  assertValidUUID,
+  validateAllowedFields,
+} from "../utils/validation.js";
 
 // Add employee to project
 export const addProjectMemberController = async (req, res, next) => {
   try {
-    const { id: projectId } = req.params;
-    const { userId } = req.body;
+    const projectId = assertValidUUID(req.params.id, "project ID");
+    const body = validateAllowedFields(req.body, ["userId"], {
+      requireNonEmpty: true,
+    });
+    const userId = assertValidUUID(body.userId, "user ID");
 
     const project = await fetchProjectById(projectId);
 
-    if (req.profile.role === "manager" &&
-        project.manager_id !== req.profile.id) {
+    if (
+      req.profile.role === "manager" &&
+      project.manager_id !== req.profile.id
+    ) {
       return res.status(403).json({
         success: false,
         message: "You can only manage members of your own projects",
@@ -58,15 +43,13 @@ export const addProjectMemberController = async (req, res, next) => {
   }
 };
 
-
 // Get project members
 export const getProjectMembersController = async (req, res, next) => {
   try {
-    const { id: projectId } = req.params;
+    const projectId = assertValidUUID(req.params.id, "project ID");
+    const project = await fetchProjectById(projectId);
 
-    await fetchProjectById(projectId);
-
-    const hasAccess = await checkProjectAccess(projectId, req);
+    const hasAccess = await canAccessProject(project, req.profile);
 
     if (!hasAccess) {
       return res.status(403).json({
@@ -87,16 +70,18 @@ export const getProjectMembersController = async (req, res, next) => {
   }
 };
 
-
 // Remove employee from project
 export const removeProjectMemberController = async (req, res, next) => {
   try {
-    const { id: projectId, userId } = req.params;
+    const projectId = assertValidUUID(req.params.id, "project ID");
+    const userId = assertValidUUID(req.params.userId, "user ID");
 
     const project = await fetchProjectById(projectId);
 
-    if (req.profile.role === "manager" &&
-        project.manager_id !== req.profile.id) {
+    if (
+      req.profile.role === "manager" &&
+      project.manager_id !== req.profile.id
+    ) {
       return res.status(403).json({
         success: false,
         message: "You can only manage members of your own projects",

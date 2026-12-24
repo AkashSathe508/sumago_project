@@ -1,173 +1,127 @@
-
-import { createTicket,
-    getAllTickets,
-    getTicketById,
-    assignTicket,
-    updateTicketStatus,
-    updateTicketPriority
+import {
+  createTicket,
+  getAllTickets,
+  getTicketById,
+  assignTicket,
+  updateTicketStatus,
+  updateTicketPriority,
 } from "../models/ticket.model.js";
+import {
+  assertValidUUID,
+  createHttpError,
+  parseStrictTimestamp,
+} from "../utils/validation.js";
+
+const VALID_PRIORITIES = ["low", "medium", "high", "urgent"];
+const VALID_STATUSES = [
+  "open",
+  "assigned",
+  "in_progress",
+  "pending",
+  "resolved",
+  "closed",
+];
 
 export const addTicket = async (ticketData) => {
-    const {
-        title,
-        description,
-        raised_by,
-        priority,
-        due_at
-    } = ticketData;
+  const { title, description, raised_by, priority, due_at, project_id, assigned_to } =
+    ticketData;
 
-    // Validate required fields
-    if (!title || !title.trim()) {
-        const error = new Error("Ticket title is required");
-        error.statusCode = 400;
-        throw error;
-    }
+  if (typeof title !== "string" || !title.trim()) {
+    throw createHttpError(400, "Ticket title is required");
+  }
 
-    if (!description || !description.trim()) {
-        const error = new Error("Ticket description is required");
-        error.statusCode = 400;
-        throw error;
-    }
+  if (typeof description !== "string" || !description.trim()) {
+    throw createHttpError(400, "Ticket description is required");
+  }
 
-    if (!raised_by) {
-        const error = new Error("Ticket creator is required");
-        error.statusCode = 400;
-        throw error;
-    }
+  if (!raised_by) {
+    throw createHttpError(400, "Ticket creator is required");
+  }
 
-    // Validate priority
-    const validPriorities = ["low", "medium", "high", "urgent"];
+  if (priority !== undefined && !VALID_PRIORITIES.includes(priority)) {
+    throw createHttpError(400, "Invalid ticket priority");
+  }
 
-    if (priority && !validPriorities.includes(priority)) {
-        const error = new Error("Invalid ticket priority");
-        error.statusCode = 400;
-        throw error;
-    }
+  let parsedDueAt = null;
+  if (due_at !== undefined && due_at !== null) {
+    parsedDueAt = parseStrictTimestamp(due_at, "due_at");
+  }
 
-    // Validate due date
-    if (due_at && Number.isNaN(Date.parse(due_at))) {
-        const error = new Error("Invalid ticket due date");
-        error.statusCode = 400;
-        throw error;
-    }
+  if (project_id !== undefined && project_id !== null) {
+    assertValidUUID(project_id, "project ID");
+  }
 
-    return await createTicket(ticketData);
+  if (assigned_to !== undefined && assigned_to !== null) {
+    assertValidUUID(assigned_to, "assigned_to");
+  }
+
+  return await createTicket({
+    ...ticketData,
+    title: title.trim(),
+    description: description.trim(),
+    due_at: parsedDueAt,
+    status: assigned_to ? "assigned" : "open",
+  });
 };
 
-
-
-export const fetchAllTickets = async () => {
-    return await getAllTickets();
+export const fetchAllTickets = async (userId, role) => {
+  return await getAllTickets(userId, role);
 };
 
 export const fetchTicketById = async (id) => {
-    const ticket = await getTicketById(id);
+  const validId = assertValidUUID(id, "ticket ID");
+  const ticket = await getTicketById(validId);
 
-    if (!ticket) {
-        const error = new Error("Ticket not found");
-        error.statusCode = 404;
-        throw error;
-    }
+  if (!ticket) {
+    throw createHttpError(404, "Ticket not found");
+  }
 
-    return ticket;
+  return ticket;
 };
 
+export const assignTicketToUser = async (ticketId, userId, changedBy) => {
+  const validTicketId = assertValidUUID(ticketId, "ticket ID");
+  const validUserId = assertValidUUID(userId, "assigned user ID");
+  const validChangedBy = assertValidUUID(changedBy, "changedBy user ID");
 
+  const ticket = await assignTicket(validTicketId, validUserId, validChangedBy);
 
+  if (!ticket) {
+    throw createHttpError(404, "Ticket not found");
+  }
 
-
-export const assignTicketToUser = async (
-    ticketId,
-    userId,
-    changedBy
-) => {
-    if (!userId) {
-        const error = new Error("Assigned user ID is required");
-        error.statusCode = 400;
-        throw error;
-    }
-
-    if (!changedBy) {
-        const error = new Error("Person making the change is required");
-        error.statusCode = 400;
-        throw error;
-    }
-
-    const ticket = await assignTicket(ticketId, userId, changedBy);
-
-    if (!ticket) {
-        const error = new Error("Ticket not found");
-        error.statusCode = 404;
-        throw error;
-    }
-
-    return ticket;
+  return ticket;
 };
 
+export const changeTicketStatus = async (ticketId, status, changedBy) => {
+  const validTicketId = assertValidUUID(ticketId, "ticket ID");
+  const validChangedBy = assertValidUUID(changedBy, "changedBy user ID");
 
+  if (!VALID_STATUSES.includes(status)) {
+    throw createHttpError(400, "Invalid ticket status");
+  }
 
+  const ticket = await updateTicketStatus(validTicketId, status, validChangedBy);
 
+  if (!ticket) {
+    throw createHttpError(404, "Ticket not found");
+  }
 
-export const changeTicketStatus = async (
-    ticketId,
-    status,
-    changedBy
-) => {
-    const validStatuses = [
-        "open",
-        "assigned",
-        "in_progress",
-        "pending",
-        "resolved",
-        "closed"
-    ];
-
-    if (!validStatuses.includes(status)) {
-        const error = new Error("Invalid ticket status");
-        error.statusCode = 400;
-        throw error;
-    }
-
-    if (!changedBy) {
-        const error = new Error("Person making the change is required");
-        error.statusCode = 400;
-        throw error;
-    }
-
-    const ticket = await updateTicketStatus(
-        ticketId,
-        status,
-        changedBy
-    );
-
-    if (!ticket) {
-        const error = new Error("Ticket not found");
-        error.statusCode = 404;
-        throw error;
-    }
-
-    return ticket;
+  return ticket;
 };
-
 
 export const changeTicketPriority = async (ticketId, priority) => {
-    const validPriorities = ["low", "medium", "high", "urgent"];
+  const validTicketId = assertValidUUID(ticketId, "ticket ID");
 
-    if (!validPriorities.includes(priority)) {
-        const error = new Error("Invalid ticket priority");
-        error.statusCode = 400;
-        throw error;
-    }
+  if (!VALID_PRIORITIES.includes(priority)) {
+    throw createHttpError(400, "Invalid ticket priority");
+  }
 
-    const ticket = await updateTicketPriority(ticketId, priority);
+  const ticket = await updateTicketPriority(validTicketId, priority);
 
-    if (!ticket) {
-        const error = new Error("Ticket not found");
-        error.statusCode = 404;
-        throw error;
-    }
+  if (!ticket) {
+    throw createHttpError(404, "Ticket not found");
+  }
 
-    return ticket;
+  return ticket;
 };
-
-

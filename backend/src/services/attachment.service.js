@@ -3,25 +3,26 @@ import path from "path";
 
 import supabase from "../config/supabase.js";
 import pool from "../config/db.js";
+import { assertValidUUID, createHttpError } from "../utils/validation.js";
 
 const BUCKET_NAME = "module3-attachments";
 
 export const uploadAttachment = async (file, data) => {
   if (!file) {
-    throw new Error("File is required");
+    throw createHttpError(400, "File is required");
   }
 
   const { ticket_id, task_id, uploaded_by } = data;
 
   if (!uploaded_by) {
-    throw new Error("Uploader ID is required");
+    throw createHttpError(400, "Uploader ID is required");
   }
 
   if ((!ticket_id && !task_id) || (ticket_id && task_id)) {
-    throw new Error("Provide either ticket_id or task_id");
+    throw createHttpError(400, "Provide either ticket_id or task_id");
   }
 
-  const extension = path.extname(file.originalname);
+  const extension = path.extname(file.originalname || "").replace(/[^a-zA-Z0-9.]/g, "");
   const filePath = `${randomUUID()}${extension}`;
 
   // Upload file to Supabase Storage
@@ -37,7 +38,6 @@ export const uploadAttachment = async (file, data) => {
   }
 
   try {
-    // Save file metadata in PostgreSQL
     const query = `
       INSERT INTO public.attachments (
         ticket_id,
@@ -71,14 +71,10 @@ export const uploadAttachment = async (file, data) => {
     ];
 
     const result = await pool.query(query, values);
-
     return result.rows[0];
   } catch (error) {
     // Roll back the Storage upload if metadata insertion fails
-    await supabase.storage
-      .from(BUCKET_NAME)
-      .remove([filePath]);
-
+    await supabase.storage.from(BUCKET_NAME).remove([filePath]);
     throw error;
   }
 };
@@ -87,11 +83,11 @@ export const getAttachments = async (filters) => {
   const { ticket_id, task_id } = filters;
 
   if ((!ticket_id && !task_id) || (ticket_id && task_id)) {
-    throw new Error("Provide either ticket_id or task_id");
+    throw createHttpError(400, "Provide either ticket_id or task_id");
   }
 
   const column = ticket_id ? "ticket_id" : "task_id";
-  const id = ticket_id || task_id;
+  const id = assertValidUUID(ticket_id || task_id, column);
 
   const query = `
     SELECT
@@ -105,14 +101,11 @@ export const getAttachments = async (filters) => {
   `;
 
   const result = await pool.query(query, [id]);
-
   return result.rows;
 };
 
 export const generateAttachmentUrl = async (attachmentId) => {
-  if (!attachmentId) {
-    throw new Error("Attachment ID is required");
-  }
+  const validId = assertValidUUID(attachmentId, "attachment ID");
 
   const query = `
     SELECT file_path
@@ -120,7 +113,7 @@ export const generateAttachmentUrl = async (attachmentId) => {
     WHERE id = $1::UUID;
   `;
 
-  const result = await pool.query(query, [attachmentId]);
+  const result = await pool.query(query, [validId]);
 
   if (result.rows.length === 0) {
     return null;
@@ -140,9 +133,7 @@ export const generateAttachmentUrl = async (attachmentId) => {
 };
 
 export const fetchAttachmentById = async (attachmentId) => {
-  if (!attachmentId) {
-    throw new Error("Attachment ID is required");
-  }
+  const validId = assertValidUUID(attachmentId, "attachment ID");
 
   const query = `
     SELECT *
@@ -150,7 +141,6 @@ export const fetchAttachmentById = async (attachmentId) => {
     WHERE id = $1::UUID;
   `;
 
-  const result = await pool.query(query, [attachmentId]);
-
+  const result = await pool.query(query, [validId]);
   return result.rows[0];
 };

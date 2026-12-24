@@ -99,7 +99,8 @@ export const updateProject = async (id, projectData) => {
             start_date = COALESCE($5, start_date),
             end_date = COALESCE($6, end_date),
             updated_at = NOW()
-        WHERE id = $7
+        WHERE id = $7::UUID
+          AND is_deleted = FALSE
         RETURNING *
     `;
 

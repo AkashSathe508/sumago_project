@@ -13,6 +13,7 @@ import {
 } from "../controllers/task.controller.js";
 
 import { assignTaskController } from "../controllers/taskAssignment.controller.js";
+import { moveKanbanTaskController } from "../controllers/kanban.controller.js";
 
 import { authorizeRoles } from "../middleware/role.middleware.js";
 
@@ -42,6 +43,8 @@ router.patch(
 );
 
 router.patch("/:id/status", updateTaskStatusController);
+
+router.patch("/:id/move", moveKanbanTaskController);
 
 router.get("/:id/history", getTaskHistoryController);
 

@@ -6,151 +6,180 @@ import {
   deleteTask,
   updateTaskStatus,
   restoreTask,
-  getTaskForRestore 
+  getTaskForRestore,
 } from "../models/task.model.js";
-
 import { getTaskHistory } from "../models/taskHistory.model.js";
+import {
+  assertValidUUID,
+  createHttpError,
+  formatDateOnly,
+  parseStrictDate,
+} from "../utils/validation.js";
 
-const validPriorities = ["low", "medium", "high", "urgent"];
-const validStatuses = ["todo", "in_progress", "review", "completed", "blocked"];
+const VALID_PRIORITIES = ["low", "medium", "high", "urgent"];
+const VALID_STATUSES = [
+  "todo",
+  "in_progress",
+  "review",
+  "completed",
+  "blocked",
+];
 
 export const addTask = async (taskData) => {
-  const { title, created_by, priority, status } = taskData;
+  const {
+    title,
+    created_by,
+    priority,
+    status,
+    start_date,
+    due_date,
+    project_id,
+    assigned_to,
+  } = taskData;
 
-  if (!title || !title.trim()) {
-    throw new Error("Task title is required");
+  if (typeof title !== "string" || !title.trim()) {
+    throw createHttpError(400, "Task title is required");
   }
 
   if (!created_by) {
-    throw new Error("Creator ID is required");
+    throw createHttpError(400, "Creator ID is required");
   }
 
-  if (priority && !validPriorities.includes(priority)) {
-    throw new Error("Invalid task priority");
+  if (priority !== undefined && !VALID_PRIORITIES.includes(priority)) {
+    throw createHttpError(400, "Invalid task priority");
   }
 
-  if (status && !validStatuses.includes(status)) {
-    throw new Error("Invalid task status");
+  if (status !== undefined && !VALID_STATUSES.includes(status)) {
+    throw createHttpError(400, "Invalid task status");
   }
 
-  return await createTask(taskData);
+  if (project_id !== undefined && project_id !== null) {
+    assertValidUUID(project_id, "project ID");
+  }
+
+  if (assigned_to !== undefined && assigned_to !== null) {
+    assertValidUUID(assigned_to, "assigned_to");
+  }
+
+  const parsedStart =
+    start_date !== undefined && start_date !== null
+      ? parseStrictDate(start_date, "start_date")
+      : null;
+
+  const parsedDue =
+    due_date !== undefined && due_date !== null
+      ? parseStrictDate(due_date, "due_date")
+      : null;
+
+  if (parsedStart && parsedDue && parsedStart > parsedDue) {
+    throw createHttpError(400, "Start date cannot be after due date");
+  }
+
+  return await createTask({
+    ...taskData,
+    title: title.trim(),
+    start_date: parsedStart,
+    due_date: parsedDue,
+  });
 };
 
-export const fetchAllTasks = async () => {
-  return await getAllTasks();
+export const fetchAllTasks = async (userId, role) => {
+  return await getAllTasks(userId, role);
 };
 
 export const fetchTaskById = async (id) => {
-  if (!id) {
-    throw new Error("Task ID is required");
-  }
-
-  return await getTaskById(id);
+  const validId = assertValidUUID(id, "task ID");
+  return await getTaskById(validId);
 };
 
-
-export const editTask = async (id, taskData, changedBy) => {
-  if (!id) {
-    throw new Error("Task ID is required");
-  }
-
-  if (!changedBy) {
-    throw new Error("Changed by user ID is required");
-  }
-
-  const validPriorities = ["low", "medium", "high", "urgent"];
-
-  const validStatuses = [
-    "todo",
-    "in_progress",
-    "review",
-    "completed",
-    "blocked",
-  ];
+export const editTask = async (id, taskData, changedBy, existingTask = null) => {
+  const validId = assertValidUUID(id, "task ID");
+  const validChangedBy = assertValidUUID(changedBy, "changedBy user ID");
 
   if (
-    taskData.priority &&
-    !validPriorities.includes(taskData.priority)
+    Object.prototype.hasOwnProperty.call(taskData, "title") &&
+    (typeof taskData.title !== "string" || !taskData.title.trim())
   ) {
-    throw new Error("Invalid task priority");
+    throw createHttpError(400, "Task title cannot be empty");
   }
 
   if (
-    taskData.status &&
-    !validStatuses.includes(taskData.status)
+    taskData.priority !== undefined &&
+    !VALID_PRIORITIES.includes(taskData.priority)
   ) {
-    throw new Error("Invalid task status");
+    throw createHttpError(400, "Invalid task priority");
   }
 
-  return await updateTask(id, taskData, changedBy);
+  if (
+    taskData.status !== undefined &&
+    !VALID_STATUSES.includes(taskData.status)
+  ) {
+    throw createHttpError(400, "Invalid task status");
+  }
+
+  const sanitized = { ...taskData };
+  if (typeof sanitized.title === "string") {
+    sanitized.title = sanitized.title.trim();
+  }
+
+  if (sanitized.start_date !== undefined && sanitized.start_date !== null) {
+    sanitized.start_date = parseStrictDate(sanitized.start_date, "start_date");
+  }
+
+  if (sanitized.due_date !== undefined && sanitized.due_date !== null) {
+    sanitized.due_date = parseStrictDate(sanitized.due_date, "due_date");
+  }
+
+  const current = existingTask || (await fetchTaskById(validId));
+  if (current) {
+    const effectiveStart =
+      sanitized.start_date !== undefined
+        ? sanitized.start_date
+        : formatDateOnly(current.start_date);
+    const effectiveDue =
+      sanitized.due_date !== undefined
+        ? sanitized.due_date
+        : formatDateOnly(current.due_date);
+
+    if (effectiveStart && effectiveDue && effectiveStart > effectiveDue) {
+      throw createHttpError(400, "Start date cannot be after due date");
+    }
+  }
+
+  return await updateTask(validId, sanitized, validChangedBy);
 };
 
 export const removeTask = async (id, deletedBy) => {
-  if (!id) {
-    throw new Error("Task ID is required");
-  }
+  const validId = assertValidUUID(id, "task ID");
+  const validDeletedBy = assertValidUUID(deletedBy, "deletedBy user ID");
 
-  if (!deletedBy) {
-    throw new Error("Deleted by user ID is required");
-  }
-
-  return await deleteTask(id, deletedBy);
+  return await deleteTask(validId, validDeletedBy);
 };
 
 export const changeTaskStatus = async (taskId, status, changedBy) => {
-  if (!taskId) {
-    throw new Error("Task ID is required");
+  const validTaskId = assertValidUUID(taskId, "task ID");
+  const validChangedBy = assertValidUUID(changedBy, "changedBy user ID");
+
+  if (!status || !VALID_STATUSES.includes(status)) {
+    throw createHttpError(400, "Invalid task status");
   }
 
-  if (!status) {
-    throw new Error("Status is required");
-  }
-
-  if (!changedBy) {
-    throw new Error("Changed by user ID is required");
-  }
-
-  const allowedStatuses = [
-    "todo",
-    "in_progress",
-    "review",
-    "completed",
-    "blocked",
-  ];
-
-  if (!allowedStatuses.includes(status)) {
-    throw new Error("Invalid task status");
-  }
-
-  return await updateTaskStatus(taskId, status, changedBy);
+  return await updateTaskStatus(validTaskId, status, validChangedBy);
 };
 
 export const fetchTaskHistory = async (taskId) => {
-  if (!taskId) {
-    throw new Error("Task ID is required");
-  }
-
-  return await getTaskHistory(taskId);
+  const validTaskId = assertValidUUID(taskId, "task ID");
+  return await getTaskHistory(validTaskId);
 };
 
-
 export const restoreTaskService = async (id, restoredBy) => {
-  if (!id) {
-    throw new Error("Task ID is required");
-  }
+  const validId = assertValidUUID(id, "task ID");
+  const validRestoredBy = assertValidUUID(restoredBy, "restoredBy user ID");
 
-  if (!restoredBy) {
-    throw new Error("Restored by user ID is required");
-  }
-
-  return await restoreTask(id, restoredBy);
+  return await restoreTask(validId, validRestoredBy);
 };
 
 export const fetchTaskForRestore = async (id) => {
-  if (!id) {
-    throw new Error("Task ID is required");
-  }
-
-  return await getTaskForRestore(id);
+  const validId = assertValidUUID(id, "task ID");
+  return await getTaskForRestore(validId);
 };
-

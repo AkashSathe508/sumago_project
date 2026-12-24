@@ -1,65 +1,89 @@
 import {
   createSubtask,
   getSubtasksByTaskId,
-   updateSubtask,
-   deleteSubtask,
-   getSubtaskById
+  updateSubtask,
+  deleteSubtask,
+  getSubtaskById,
 } from "../models/subtask.model.js";
+import {
+  assertValidUUID,
+  createHttpError,
+  parseStrictDate,
+} from "../utils/validation.js";
 
-const validStatuses = ["todo", "in_progress", "completed", "blocked"];
+const VALID_STATUSES = ["todo", "in_progress", "completed", "blocked"];
 
 export const addSubtask = async (data) => {
-  const { task_id, title, status } = data;
+  const { task_id, title, status, due_date, assigned_to } = data;
 
-  if (!task_id) {
-    throw new Error("Task ID is required");
+  const validTaskId = assertValidUUID(task_id, "task ID");
+
+  if (typeof title !== "string" || !title.trim()) {
+    throw createHttpError(400, "Subtask title is required");
   }
 
-  if (!title || !title.trim()) {
-    throw new Error("Subtask title is required");
+  if (status !== undefined && !VALID_STATUSES.includes(status)) {
+    throw createHttpError(400, "Invalid subtask status");
   }
 
-  if (status && !validStatuses.includes(status)) {
-    throw new Error("Invalid subtask status");
+  if (assigned_to !== undefined && assigned_to !== null) {
+    assertValidUUID(assigned_to, "assigned_to");
   }
 
-  return await createSubtask(data);
+  const parsedDue =
+    due_date !== undefined && due_date !== null
+      ? parseStrictDate(due_date, "due_date")
+      : null;
+
+  return await createSubtask({
+    ...data,
+    task_id: validTaskId,
+    title: title.trim(),
+    due_date: parsedDue,
+  });
 };
 
 export const fetchSubtasksByTaskId = async (taskId) => {
-  if (!taskId) {
-    throw new Error("Task ID is required");
-  }
-
-  return await getSubtasksByTaskId(taskId);
+  const validTaskId = assertValidUUID(taskId, "task ID");
+  return await getSubtasksByTaskId(validTaskId);
 };
 
 export const editSubtask = async (id, data) => {
-  if (!id) {
-    throw new Error("Subtask ID is required");
+  const validId = assertValidUUID(id, "subtask ID");
+
+  if (
+    Object.prototype.hasOwnProperty.call(data, "title") &&
+    (typeof data.title !== "string" || !data.title.trim())
+  ) {
+    throw createHttpError(400, "Subtask title cannot be empty");
   }
 
-  const validStatuses = ["todo", "in_progress", "completed", "blocked"];
-
-  if (data.status && !validStatuses.includes(data.status)) {
-    throw new Error("Invalid subtask status");
+  if (data.status !== undefined && !VALID_STATUSES.includes(data.status)) {
+    throw createHttpError(400, "Invalid subtask status");
   }
 
-  return await updateSubtask(id, data);
+  if (data.assigned_to !== undefined && data.assigned_to !== null) {
+    assertValidUUID(data.assigned_to, "assigned_to");
+  }
+
+  const sanitized = { ...data };
+  if (typeof sanitized.title === "string") {
+    sanitized.title = sanitized.title.trim();
+  }
+
+  if (sanitized.due_date !== undefined && sanitized.due_date !== null) {
+    sanitized.due_date = parseStrictDate(sanitized.due_date, "due_date");
+  }
+
+  return await updateSubtask(validId, sanitized);
 };
 
 export const removeSubtask = async (id) => {
-  if (!id) {
-    throw new Error("Subtask ID is required");
-  }
-
-  return await deleteSubtask(id);
+  const validId = assertValidUUID(id, "subtask ID");
+  return await deleteSubtask(validId);
 };
 
 export const fetchSubtaskById = async (id) => {
-  if (!id) {
-    throw new Error("Subtask ID is required");
-  }
-
-  return await getSubtaskById(id);
+  const validId = assertValidUUID(id, "subtask ID");
+  return await getSubtaskById(validId);
 };

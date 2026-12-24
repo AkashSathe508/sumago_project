@@ -2,16 +2,22 @@ import {
   addTaskComment,
   fetchTaskComments,
 } from "../services/taskComment.service.js";
-
 import { fetchTaskById } from "../services/task.service.js";
-import { isProjectManager } from "../services/project.service.js";
+import { canAccessTask } from "../utils/authorization.js";
+import {
+  assertValidUUID,
+  validateAllowedFields,
+} from "../utils/validation.js";
 
 // Add comment
-
 export const createTaskCommentController = async (req, res, next) => {
   try {
-    const task = await fetchTaskById(req.params.taskId);
+    const taskId = assertValidUUID(req.params.taskId, "task ID");
+    const body = validateAllowedFields(req.body, ["comment"], {
+      requireNonEmpty: true,
+    });
 
+    const task = await fetchTaskById(taskId);
     if (!task) {
       return res.status(404).json({
         success: false,
@@ -19,8 +25,7 @@ export const createTaskCommentController = async (req, res, next) => {
       });
     }
 
-    const allowed = await checkTaskAccess(task, req);
-
+    const allowed = await canAccessTask(task, req.profile);
     if (!allowed) {
       return res.status(403).json({
         success: false,
@@ -29,8 +34,8 @@ export const createTaskCommentController = async (req, res, next) => {
     }
 
     const comment = await addTaskComment({
-      ...req.body,
-      task_id: req.params.taskId,
+      comment: body.comment,
+      task_id: taskId,
       user_id: req.profile.id,
     });
 
@@ -44,12 +49,11 @@ export const createTaskCommentController = async (req, res, next) => {
   }
 };
 
-
 // Get comments
-
 export const getTaskCommentsController = async (req, res, next) => {
   try {
-    const task = await fetchTaskById(req.params.taskId);
+    const taskId = assertValidUUID(req.params.taskId, "task ID");
+    const task = await fetchTaskById(taskId);
 
     if (!task) {
       return res.status(404).json({
@@ -58,8 +62,7 @@ export const getTaskCommentsController = async (req, res, next) => {
       });
     }
 
-    const allowed = await checkTaskAccess(task, req);
-
+    const allowed = await canAccessTask(task, req.profile);
     if (!allowed) {
       return res.status(403).json({
         success: false,
@@ -67,7 +70,7 @@ export const getTaskCommentsController = async (req, res, next) => {
       });
     }
 
-    const comments = await fetchTaskComments(req.params.taskId);
+    const comments = await fetchTaskComments(taskId);
 
     res.status(200).json({
       success: true,
@@ -77,23 +80,4 @@ export const getTaskCommentsController = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
-};
-
-
-
-const checkTaskAccess = async (task, req) => {
-  const role = req.profile.role;
-  const userId = req.profile.id;
-
-  if (role === "admin") return true;
-
-  if (role === "manager") {
-    return await isProjectManager(task.project_id, userId);
-  }
-
-  if (role === "employee") {
-    return task.assigned_to === userId;
-  }
-
-  return false;
 };

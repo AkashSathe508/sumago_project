@@ -1,53 +1,13 @@
-
 import {
   uploadAttachment,
   getAttachments,
   generateAttachmentUrl,
   fetchAttachmentById,
 } from "../services/attachment.service.js";
-
 import { fetchTaskById } from "../services/task.service.js";
 import { fetchTicketById } from "../services/ticket.service.js";
-import { isProjectManager } from "../services/project.service.js";
-
-// Check access to a task
-const checkTaskAccess = async (task, req) => {
-  const { role, id: userId } = req.profile;
-
-  if (role === "admin") return true;
-
-  if (role === "manager") {
-    return await isProjectManager(task.project_id, userId);
-  }
-
-  if (role === "employee") {
-    return task.assigned_to === userId;
-  }
-
-  return false;
-};
-
-// Check access to a ticket
-const checkTicketAccess = async (ticket, req) => {
-  const { role, id: userId } = req.profile;
-
-  if (role === "admin") return true;
-
-  if (role === "manager") {
-    if (!ticket.project_id) return false;
-
-    return await isProjectManager(ticket.project_id, userId);
-  }
-
-  if (role === "employee") {
-    return (
-      ticket.raised_by === userId ||
-      ticket.assigned_to === userId
-    );
-  }
-
-  return false;
-};
+import { canAccessTask, canAccessTicket } from "../utils/authorization.js";
+import { assertValidUUID, createHttpError } from "../utils/validation.js";
 
 // Upload attachment
 export const uploadAttachmentController = async (req, res, next) => {
@@ -55,23 +15,20 @@ export const uploadAttachmentController = async (req, res, next) => {
     const { taskId, ticketId } = req.params;
 
     if (taskId && ticketId) {
-      return res.status(400).json({
-        success: false,
-        message: "Provide either task ID or ticket ID",
-      });
+      throw createHttpError(400, "Provide either task ID or ticket ID");
     }
 
     if (!taskId && !ticketId) {
-      return res.status(400).json({
-        success: false,
-        message: "Task ID or ticket ID is required",
-      });
+      throw createHttpError(400, "Task ID or ticket ID is required");
     }
 
     let allowed = false;
+    let validTaskId = null;
+    let validTicketId = null;
 
     if (taskId) {
-      const task = await fetchTaskById(taskId);
+      validTaskId = assertValidUUID(taskId, "task ID");
+      const task = await fetchTaskById(validTaskId);
 
       if (!task) {
         return res.status(404).json({
@@ -80,20 +37,14 @@ export const uploadAttachmentController = async (req, res, next) => {
         });
       }
 
-      allowed = await checkTaskAccess(task, req);
+      allowed = await canAccessTask(task, req.profile);
     }
 
     if (ticketId) {
-      const ticket = await fetchTicketById(ticketId);
+      validTicketId = assertValidUUID(ticketId, "ticket ID");
+      const ticket = await fetchTicketById(validTicketId);
 
-      if (!ticket) {
-        return res.status(404).json({
-          success: false,
-          message: "Ticket not found",
-        });
-      }
-
-      allowed = await checkTicketAccess(ticket, req);
+      allowed = await canAccessTicket(ticket, req.profile);
     }
 
     if (!allowed) {
@@ -103,9 +54,13 @@ export const uploadAttachmentController = async (req, res, next) => {
       });
     }
 
+    if (!req.file) {
+      throw createHttpError(400, "File is required");
+    }
+
     const attachment = await uploadAttachment(req.file, {
-      ticket_id: ticketId || null,
-      task_id: taskId || null,
+      ticket_id: validTicketId,
+      task_id: validTaskId,
       uploaded_by: req.profile.id,
     });
 
@@ -125,16 +80,20 @@ export const getAttachmentsController = async (req, res, next) => {
     const { ticketId, taskId } = req.params;
 
     if (taskId && ticketId) {
-      return res.status(400).json({
-        success: false,
-        message: "Provide either task ID or ticket ID",
-      });
+      throw createHttpError(400, "Provide either task ID or ticket ID");
+    }
+
+    if (!taskId && !ticketId) {
+      throw createHttpError(400, "Task ID or ticket ID is required");
     }
 
     let allowed = false;
+    let validTaskId = null;
+    let validTicketId = null;
 
     if (taskId) {
-      const task = await fetchTaskById(taskId);
+      validTaskId = assertValidUUID(taskId, "task ID");
+      const task = await fetchTaskById(validTaskId);
 
       if (!task) {
         return res.status(404).json({
@@ -143,23 +102,12 @@ export const getAttachmentsController = async (req, res, next) => {
         });
       }
 
-      allowed = await checkTaskAccess(task, req);
+      allowed = await canAccessTask(task, req.profile);
     } else if (ticketId) {
-      const ticket = await fetchTicketById(ticketId);
+      validTicketId = assertValidUUID(ticketId, "ticket ID");
+      const ticket = await fetchTicketById(validTicketId);
 
-      if (!ticket) {
-        return res.status(404).json({
-          success: false,
-          message: "Ticket not found",
-        });
-      }
-
-      allowed = await checkTicketAccess(ticket, req);
-    } else {
-      return res.status(400).json({
-        success: false,
-        message: "Task ID or ticket ID is required",
-      });
+      allowed = await canAccessTicket(ticket, req.profile);
     }
 
     if (!allowed) {
@@ -170,8 +118,8 @@ export const getAttachmentsController = async (req, res, next) => {
     }
 
     const attachments = await getAttachments({
-      ticket_id: ticketId || null,
-      task_id: taskId || null,
+      ticket_id: validTicketId,
+      task_id: validTaskId,
     });
 
     res.status(200).json({
@@ -187,7 +135,10 @@ export const getAttachmentsController = async (req, res, next) => {
 // Generate temporary download URL
 export const downloadAttachmentController = async (req, res, next) => {
   try {
-    const { attachmentId } = req.params;
+    const attachmentId = assertValidUUID(
+      req.params.attachmentId,
+      "attachment ID"
+    );
 
     const attachment = await fetchAttachmentById(attachmentId);
 
@@ -210,20 +161,12 @@ export const downloadAttachmentController = async (req, res, next) => {
         });
       }
 
-      allowed = await checkTaskAccess(task, req);
+      allowed = await canAccessTask(task, req.profile);
     }
 
     if (attachment.ticket_id) {
       const ticket = await fetchTicketById(attachment.ticket_id);
-
-      if (!ticket) {
-        return res.status(404).json({
-          success: false,
-          message: "Parent ticket not found",
-        });
-      }
-
-      allowed = await checkTicketAccess(ticket, req);
+      allowed = await canAccessTicket(ticket, req.profile);
     }
 
     if (!allowed) {

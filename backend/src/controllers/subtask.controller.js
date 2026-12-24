@@ -3,38 +3,27 @@ import {
   fetchSubtasksByTaskId,
   editSubtask,
   removeSubtask,
-  fetchSubtaskById
+  fetchSubtaskById,
 } from "../services/subtask.service.js";
-
 import { fetchTaskById } from "../services/task.service.js";
-import { isProjectManager } from "../services/project.service.js";
-
-const checkParentTaskAccess = async (task, req) => {
-  const role = req.profile.role;
-  const userId = req.profile.id;
-
-  if (role === "admin") {
-    return true;
-  }
-
-  if (role === "manager") {
-    return await isProjectManager(task.project_id, userId);
-  }
-
-  if (role === "employee") {
-    return task.assigned_to === userId;
-  }
-
-  return false;
-};
-
+import { fetchProjectById } from "../services/project.service.js";
+import {
+  canAccessTask,
+  canManageTask,
+  verifyAssigneeEligibility,
+} from "../utils/authorization.js";
+import {
+  assertValidUUID,
+  validateAllowedFields,
+} from "../utils/validation.js";
 
 // Create subtask
-
 export const createSubtaskController = async (req, res, next) => {
   try {
-    const task = await fetchTaskById(req.params.taskId);
+    const taskId = assertValidUUID(req.params.taskId, "task ID");
+    const role = req.profile.role;
 
+    const task = await fetchTaskById(taskId);
     if (!task) {
       return res.status(404).json({
         success: false,
@@ -42,8 +31,7 @@ export const createSubtaskController = async (req, res, next) => {
       });
     }
 
-    const allowed = await checkParentTaskAccess(task, req);
-
+    const allowed = await canAccessTask(task, req.profile);
     if (!allowed) {
       return res.status(403).json({
         success: false,
@@ -51,9 +39,36 @@ export const createSubtaskController = async (req, res, next) => {
       });
     }
 
+    const allowedFields = [
+      "title",
+      "description",
+      "assigned_to",
+      "status",
+      "due_date",
+    ];
+    const body = validateAllowedFields(req.body, allowedFields);
+
+    if (
+      role === "employee" &&
+      Object.prototype.hasOwnProperty.call(body, "assigned_to") &&
+      body.assigned_to !== null
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Employees cannot assign subtasks",
+      });
+    }
+
+    if (body.assigned_to !== undefined && body.assigned_to !== null) {
+      const project = task.project_id
+        ? await fetchProjectById(task.project_id)
+        : null;
+      await verifyAssigneeEligibility(body.assigned_to, project);
+    }
+
     const subtask = await addSubtask({
-      ...req.body,
-      task_id: req.params.taskId,
+      ...body,
+      task_id: taskId,
     });
 
     res.status(201).json({
@@ -66,12 +81,11 @@ export const createSubtaskController = async (req, res, next) => {
   }
 };
 
-
 // Get subtasks by task ID
-
 export const getSubtasksController = async (req, res, next) => {
   try {
-    const task = await fetchTaskById(req.params.taskId);
+    const taskId = assertValidUUID(req.params.taskId, "task ID");
+    const task = await fetchTaskById(taskId);
 
     if (!task) {
       return res.status(404).json({
@@ -80,8 +94,7 @@ export const getSubtasksController = async (req, res, next) => {
       });
     }
 
-    const allowed = await checkParentTaskAccess(task, req);
-
+    const allowed = await canAccessTask(task, req.profile);
     if (!allowed) {
       return res.status(403).json({
         success: false,
@@ -89,7 +102,7 @@ export const getSubtasksController = async (req, res, next) => {
       });
     }
 
-    const subtasks = await fetchSubtasksByTaskId(req.params.taskId);
+    const subtasks = await fetchSubtasksByTaskId(taskId);
 
     res.status(200).json({
       success: true,
@@ -102,14 +115,12 @@ export const getSubtasksController = async (req, res, next) => {
 };
 
 // Update subtask
-
 export const updateSubtaskController = async (req, res, next) => {
   try {
-    const subtaskId = req.params.id;
+    const subtaskId = assertValidUUID(req.params.id, "subtask ID");
     const role = req.profile.role;
 
     const subtask = await fetchSubtaskById(subtaskId);
-
     if (!subtask) {
       return res.status(404).json({
         success: false,
@@ -118,7 +129,6 @@ export const updateSubtaskController = async (req, res, next) => {
     }
 
     const parentTask = await fetchTaskById(subtask.task_id);
-
     if (!parentTask) {
       return res.status(404).json({
         success: false,
@@ -126,23 +136,11 @@ export const updateSubtaskController = async (req, res, next) => {
       });
     }
 
-    const allowed = await checkParentTaskAccess(parentTask, req);
-
+    const allowed = await canAccessTask(parentTask, req.profile);
     if (!allowed) {
       return res.status(403).json({
         success: false,
         message: "You cannot update this subtask",
-      });
-    }
-
-    // Employees cannot change subtask assignment
-    if (
-      role === "employee" &&
-      Object.prototype.hasOwnProperty.call(req.body, "assigned_to")
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "Employees cannot assign subtasks",
       });
     }
 
@@ -153,20 +151,28 @@ export const updateSubtaskController = async (req, res, next) => {
       "status",
       "due_date",
     ];
+    const body = validateAllowedFields(req.body, allowedFields, {
+      requireNonEmpty: true,
+    });
 
-    const invalidFields = Object.keys(req.body).filter(
-      (field) => !allowedFields.includes(field)
-    );
-
-    if (invalidFields.length > 0) {
-      return res.status(400).json({
+    if (
+      role === "employee" &&
+      Object.prototype.hasOwnProperty.call(body, "assigned_to")
+    ) {
+      return res.status(403).json({
         success: false,
-        message: "Invalid fields provided",
-        invalidFields,
+        message: "Employees cannot assign subtasks",
       });
     }
 
-    const updatedSubtask = await editSubtask(subtaskId, req.body);
+    if (body.assigned_to !== undefined && body.assigned_to !== null) {
+      const project = parentTask.project_id
+        ? await fetchProjectById(parentTask.project_id)
+        : null;
+      await verifyAssigneeEligibility(body.assigned_to, project);
+    }
+
+    const updatedSubtask = await editSubtask(subtaskId, body);
 
     res.status(200).json({
       success: true,
@@ -178,15 +184,12 @@ export const updateSubtaskController = async (req, res, next) => {
   }
 };
 
-
 // Delete subtask
-
 export const deleteSubtaskController = async (req, res, next) => {
   try {
-    const subtaskId = req.params.id;
+    const subtaskId = assertValidUUID(req.params.id, "subtask ID");
 
     const subtask = await fetchSubtaskById(subtaskId);
-
     if (!subtask) {
       return res.status(404).json({
         success: false,
@@ -195,7 +198,6 @@ export const deleteSubtaskController = async (req, res, next) => {
     }
 
     const parentTask = await fetchTaskById(subtask.task_id);
-
     if (!parentTask) {
       return res.status(404).json({
         success: false,
@@ -203,20 +205,18 @@ export const deleteSubtaskController = async (req, res, next) => {
       });
     }
 
-    const allowed = await checkParentTaskAccess(parentTask, req);
-
-    if (!allowed) {
-      return res.status(403).json({
-        success: false,
-        message: "You cannot delete this subtask",
-      });
-    }
-
-    // Only Admin and Manager can delete subtasks
     if (!["admin", "manager"].includes(req.profile.role)) {
       return res.status(403).json({
         success: false,
         message: "Only Admin and Manager can delete subtasks",
+      });
+    }
+
+    const allowed = await canManageTask(parentTask, req.profile);
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You cannot delete this subtask",
       });
     }
 

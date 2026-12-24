@@ -1,23 +1,21 @@
-
 import {
-    createTicketComment,
-    getTicketComments
+  createTicketComment,
+  getTicketComments,
 } from "../models/ticketComment.model.js";
+import { assertValidUUID, createHttpError } from "../utils/validation.js";
 
 export const addTicketComment = async (ticketId, userId, comment) => {
-    if (!comment || !comment.trim()) {
-        const error = new Error("Comment cannot be empty");
-        error.statusCode = 400;
-        throw error;
-    }
+  const validTicketId = assertValidUUID(ticketId, "ticket ID");
+  const validUserId = assertValidUUID(userId, "user ID");
 
-    return await createTicketComment(
-        ticketId,
-        userId,
-        comment.trim()
-    );
+  if (typeof comment !== "string" || !comment.trim()) {
+    throw createHttpError(400, "Comment cannot be empty");
+  }
+
+  return await createTicketComment(validTicketId, validUserId, comment.trim());
 };
 
 export const fetchTicketComments = async (ticketId) => {
-    return await getTicketComments(ticketId);
+  const validTicketId = assertValidUUID(ticketId, "ticket ID");
+  return await getTicketComments(validTicketId);
 };

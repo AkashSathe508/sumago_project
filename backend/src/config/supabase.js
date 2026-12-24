@@ -11,6 +11,11 @@ if (!supabaseUrl || !supabaseKey) {
     throw new Error("Supabase URL or secret key is missing");
 }
 
-const supabase = createClient(supabaseUrl, supabaseKey);
+const supabase = createClient(supabaseUrl, supabaseKey, {
+    auth: {
+        autoRefreshToken: false,
+        persistSession: false
+    }
+});
 
 export default supabase;

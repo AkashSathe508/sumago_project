@@ -1,8 +1,8 @@
 import pool from "../config/db.js";
 import { createTaskHistory } from "./taskHistory.model.js";
+import { formatDateOnly } from "../utils/validation.js";
 
 // Create a task
-
 export const createTask = async (taskData) => {
   const {
     project_id,
@@ -21,7 +21,6 @@ export const createTask = async (taskData) => {
   try {
     await client.query("BEGIN");
 
-    // 1. Create task
     const query = `
       INSERT INTO public.tasks (
         project_id,
@@ -58,7 +57,6 @@ export const createTask = async (taskData) => {
     const result = await client.query(query, values);
     const newTask = result.rows[0];
 
-    // 2. Record task creation
     await createTaskHistory(client, {
       task_id: newTask.id,
       changed_by: created_by,
@@ -68,11 +66,9 @@ export const createTask = async (taskData) => {
       remarks: "Task created successfully",
     });
 
-    // 3. Commit transaction
     await client.query("COMMIT");
 
     return newTask;
-
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -81,9 +77,8 @@ export const createTask = async (taskData) => {
   }
 };
 
-
-// Get all tasks
-export const getAllTasks = async () => {
+// Get all tasks with SQL-level authorization & soft-delete filtering
+export const getAllTasks = async (userId, role) => {
   const query = `
     SELECT
       t.*,
@@ -98,22 +93,43 @@ export const getAllTasks = async () => {
       ON t.assigned_to = assignee.id
     LEFT JOIN public.projects p
       ON t.project_id = p.id
-    WHERE t.is_deleted = FALSE
+    WHERE
+      t.is_deleted = FALSE
+      AND (t.project_id IS NULL OR p.is_deleted = FALSE)
+      AND (
+        $2 = 'admin'
+        OR ($2 = 'manager' AND t.project_id IS NOT NULL AND p.manager_id = $1::UUID)
+        OR (
+          $2 = 'employee'
+          AND t.assigned_to = $1::UUID
+          AND (
+            t.project_id IS NULL
+            OR EXISTS (
+              SELECT 1
+              FROM public.project_members pm
+              WHERE pm.project_id = t.project_id
+                AND pm.user_id = $1::UUID
+            )
+          )
+        )
+      )
     ORDER BY t.created_at DESC;
   `;
 
-  const result = await pool.query(query);
+  const result = await pool.query(query, [userId, role]);
   return result.rows;
 };
 
-// Get task by ID
-
+// Get active task by ID (excluding tasks belonging to soft-deleted projects)
 export const getTaskById = async (id) => {
   const query = `
-    SELECT *
-    FROM public.tasks
-    WHERE id = $1::UUID
-      AND is_deleted = FALSE;
+    SELECT t.*
+    FROM public.tasks t
+    LEFT JOIN public.projects p
+      ON t.project_id = p.id
+    WHERE t.id = $1::UUID
+      AND t.is_deleted = FALSE
+      AND (t.project_id IS NULL OR p.is_deleted = FALSE);
   `;
 
   const result = await pool.query(query, [id]);
@@ -121,7 +137,6 @@ export const getTaskById = async (id) => {
 };
 
 // Update task
-
 export const updateTask = async (id, taskData, changedBy) => {
   const {
     title,
@@ -138,12 +153,14 @@ export const updateTask = async (id, taskData, changedBy) => {
   try {
     await client.query("BEGIN");
 
-    // Get previous values before updating
     const oldResult = await client.query(
-      `SELECT status, assigned_to, priority, due_date
-       FROM public.tasks
-       WHERE id = $1::UUID
-       FOR UPDATE`,
+      `SELECT t.status, t.assigned_to, t.priority, t.due_date
+       FROM public.tasks t
+       LEFT JOIN public.projects p ON t.project_id = p.id
+       WHERE t.id = $1::UUID
+         AND t.is_deleted = FALSE
+         AND (t.project_id IS NULL OR p.is_deleted = FALSE)
+       FOR UPDATE OF t`,
       [id]
     );
 
@@ -154,7 +171,6 @@ export const updateTask = async (id, taskData, changedBy) => {
 
     const oldTask = oldResult.rows[0];
 
-    // Update task
     const query = `
       UPDATE public.tasks
       SET
@@ -190,7 +206,6 @@ export const updateTask = async (id, taskData, changedBy) => {
 
     const updatedTask = result.rows[0];
 
-    // Record status change
     if (oldTask.status !== updatedTask.status) {
       await createTaskHistory(client, {
         task_id: id,
@@ -202,7 +217,6 @@ export const updateTask = async (id, taskData, changedBy) => {
       });
     }
 
-    // Record assignment change
     if (oldTask.assigned_to !== updatedTask.assigned_to) {
       await createTaskHistory(client, {
         task_id: id,
@@ -224,20 +238,16 @@ export const updateTask = async (id, taskData, changedBy) => {
         remarks: "Task priority updated",
       });
     }
-    if (
-      oldTask.due_date?.toISOString().slice(0, 10) !==
-      updatedTask.due_date?.toISOString().slice(0, 10)
-    ) {
+
+    const oldDue = formatDateOnly(oldTask.due_date);
+    const newDue = formatDateOnly(updatedTask.due_date);
+    if (oldDue !== newDue) {
       await createTaskHistory(client, {
         task_id: id,
         changed_by: changedBy,
         action: "due_date_changed",
-        old_value: oldTask.due_date
-          ? oldTask.due_date.toISOString().slice(0, 10)
-          : null,
-        new_value: updatedTask.due_date
-          ? updatedTask.due_date.toISOString().slice(0, 10)
-          : null,
+        old_value: oldDue,
+        new_value: newDue,
         remarks: "Task due date updated",
       });
     }
@@ -245,7 +255,6 @@ export const updateTask = async (id, taskData, changedBy) => {
     await client.query("COMMIT");
 
     return updatedTask;
-
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -254,35 +263,31 @@ export const updateTask = async (id, taskData, changedBy) => {
   }
 };
 
-
-// Delete task
-
+// Soft delete task
 export const deleteTask = async (id, deletedBy) => {
   const client = await pool.connect();
 
   try {
     await client.query("BEGIN");
 
-    // Check whether task exists and is not already deleted
     const oldResult = await client.query(
-      `SELECT id, title, is_deleted
-       FROM public.tasks
-       WHERE id = $1::UUID
-       FOR UPDATE`,
+      `SELECT t.id, t.title, t.is_deleted
+       FROM public.tasks t
+       LEFT JOIN public.projects p ON t.project_id = p.id
+       WHERE t.id = $1::UUID
+         AND t.is_deleted = FALSE
+         AND (t.project_id IS NULL OR p.is_deleted = FALSE)
+       FOR UPDATE OF t`,
       [id]
     );
 
-    if (
-      oldResult.rows.length === 0 ||
-      oldResult.rows[0].is_deleted
-    ) {
+    if (oldResult.rows.length === 0) {
       await client.query("ROLLBACK");
       return null;
     }
 
     const oldTask = oldResult.rows[0];
 
-    // Soft delete task
     const result = await client.query(
       `UPDATE public.tasks
        SET is_deleted = TRUE,
@@ -292,7 +297,6 @@ export const deleteTask = async (id, deletedBy) => {
       [id]
     );
 
-    // Record deletion history
     await createTaskHistory(client, {
       task_id: id,
       changed_by: deletedBy,
@@ -305,7 +309,6 @@ export const deleteTask = async (id, deletedBy) => {
     await client.query("COMMIT");
 
     return result.rows[0];
-
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -314,19 +317,20 @@ export const deleteTask = async (id, deletedBy) => {
   }
 };
 
-
 export const assignTask = async (taskId, assignedTo, changedBy) => {
   const client = await pool.connect();
 
   try {
     await client.query("BEGIN");
 
-    // Get existing assignment
     const oldResult = await client.query(
-      `SELECT assigned_to
-       FROM public.tasks
-       WHERE id = $1::UUID
-       FOR UPDATE`,
+      `SELECT t.assigned_to
+       FROM public.tasks t
+       LEFT JOIN public.projects p ON t.project_id = p.id
+       WHERE t.id = $1::UUID
+         AND t.is_deleted = FALSE
+         AND (t.project_id IS NULL OR p.is_deleted = FALSE)
+       FOR UPDATE OF t`,
       [taskId]
     );
 
@@ -337,7 +341,6 @@ export const assignTask = async (taskId, assignedTo, changedBy) => {
 
     const oldAssignedTo = oldResult.rows[0].assigned_to;
 
-    // Update assignment
     const updateResult = await client.query(
       `UPDATE public.tasks
        SET assigned_to = $2::UUID,
@@ -349,7 +352,6 @@ export const assignTask = async (taskId, assignedTo, changedBy) => {
 
     const updatedTask = updateResult.rows[0];
 
-    // Record history only when assignment changes
     if (oldAssignedTo !== updatedTask.assigned_to) {
       await createTaskHistory(client, {
         task_id: taskId,
@@ -364,7 +366,6 @@ export const assignTask = async (taskId, assignedTo, changedBy) => {
     await client.query("COMMIT");
 
     return updatedTask;
-
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -373,19 +374,25 @@ export const assignTask = async (taskId, assignedTo, changedBy) => {
   }
 };
 
-
-export const updateTaskStatus = async (taskId, status, changedBy) => {
+export const updateTaskStatus = async (
+  taskId,
+  status,
+  changedBy,
+  remarks = "Task status updated"
+) => {
   const client = await pool.connect();
 
   try {
     await client.query("BEGIN");
 
-    // 1. Get the existing task status
     const oldResult = await client.query(
-      `SELECT status
-       FROM public.tasks
-       WHERE id = $1::UUID
-       FOR UPDATE`,
+      `SELECT t.status
+       FROM public.tasks t
+       LEFT JOIN public.projects p ON t.project_id = p.id
+       WHERE t.id = $1::UUID
+         AND t.is_deleted = FALSE
+         AND (t.project_id IS NULL OR p.is_deleted = FALSE)
+       FOR UPDATE OF t`,
       [taskId]
     );
 
@@ -396,7 +403,6 @@ export const updateTaskStatus = async (taskId, status, changedBy) => {
 
     const oldStatus = oldResult.rows[0].status;
 
-    // 2. Update task status
     const updateResult = await client.query(
       `UPDATE public.tasks
        SET
@@ -414,7 +420,6 @@ export const updateTaskStatus = async (taskId, status, changedBy) => {
 
     const updatedTask = updateResult.rows[0];
 
-    // 3. Record history only when status changes
     if (oldStatus !== updatedTask.status) {
       await createTaskHistory(client, {
         task_id: taskId,
@@ -422,15 +427,13 @@ export const updateTaskStatus = async (taskId, status, changedBy) => {
         action: "status_changed",
         old_value: oldStatus,
         new_value: updatedTask.status,
-        remarks: "Task status updated",
+        remarks,
       });
     }
 
-    // 4. Commit both operations
     await client.query("COMMIT");
 
     return updatedTask;
-
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -439,33 +442,28 @@ export const updateTaskStatus = async (taskId, status, changedBy) => {
   }
 };
 
-
 export const restoreTask = async (id, restoredBy) => {
   const client = await pool.connect();
 
   try {
     await client.query("BEGIN");
 
-    // Check whether the task exists and is deleted
     const oldResult = await client.query(
-      `SELECT id, title, is_deleted
-       FROM public.tasks
-       WHERE id = $1::UUID
-       FOR UPDATE`,
+      `SELECT t.id, t.title, t.is_deleted
+       FROM public.tasks t
+       LEFT JOIN public.projects p ON t.project_id = p.id
+       WHERE t.id = $1::UUID
+         AND t.is_deleted = TRUE
+         AND (t.project_id IS NULL OR p.is_deleted = FALSE)
+       FOR UPDATE OF t`,
       [id]
     );
 
-    if (
-      oldResult.rows.length === 0 ||
-      !oldResult.rows[0].is_deleted
-    ) {
+    if (oldResult.rows.length === 0) {
       await client.query("ROLLBACK");
       return null;
     }
 
-    const oldTask = oldResult.rows[0];
-
-    // Restore task
     const result = await client.query(
       `UPDATE public.tasks
        SET is_deleted = FALSE,
@@ -475,7 +473,6 @@ export const restoreTask = async (id, restoredBy) => {
       [id]
     );
 
-    // Record restoration history
     await createTaskHistory(client, {
       task_id: id,
       changed_by: restoredBy,
@@ -488,7 +485,6 @@ export const restoreTask = async (id, restoredBy) => {
     await client.query("COMMIT");
 
     return result.rows[0];
-
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -499,10 +495,12 @@ export const restoreTask = async (id, restoredBy) => {
 
 export const getTaskForRestore = async (id) => {
   const query = `
-    SELECT *
-    FROM public.tasks
-    WHERE id = $1::UUID
-      AND is_deleted = TRUE;
+    SELECT t.*
+    FROM public.tasks t
+    LEFT JOIN public.projects p ON t.project_id = p.id
+    WHERE t.id = $1::UUID
+      AND t.is_deleted = TRUE
+      AND (t.project_id IS NULL OR p.is_deleted = FALSE);
   `;
 
   const result = await pool.query(query, [id]);

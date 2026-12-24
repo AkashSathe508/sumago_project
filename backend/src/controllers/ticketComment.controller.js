@@ -1,25 +1,24 @@
-
 import {
-    addTicketComment,
-    fetchTicketComments
+  addTicketComment,
+  fetchTicketComments,
 } from "../services/ticketComment.service.js";
-
 import { fetchTicketById } from "../services/ticket.service.js";
-import { isProjectManager } from "../services/project.service.js";
-
+import { canAccessTicket } from "../utils/authorization.js";
+import {
+  assertValidUUID,
+  validateAllowedFields,
+} from "../utils/validation.js";
 
 export const createTicketCommentController = async (req, res, next) => {
   try {
-    const ticket = await fetchTicketById(req.params.id);
+    const ticketId = assertValidUUID(req.params.id, "ticket ID");
+    const body = validateAllowedFields(req.body, ["comment"], {
+      requireNonEmpty: true,
+    });
 
-    if (!ticket) {
-      return res.status(404).json({
-        success: false,
-        message: "Ticket not found",
-      });
-    }
+    const ticket = await fetchTicketById(ticketId);
 
-    const allowed = await checkTicketAccess(ticket, req);
+    const allowed = await canAccessTicket(ticket, req.profile);
 
     if (!allowed) {
       return res.status(403).json({
@@ -28,11 +27,11 @@ export const createTicketCommentController = async (req, res, next) => {
       });
     }
 
-    const comment = await addTicketComment({
-      ...req.body,
-      ticket_id: req.params.id,
-      user_id: req.profile.id,
-    });
+    const comment = await addTicketComment(
+      ticketId,
+      req.profile.id,
+      body.comment
+    );
 
     res.status(201).json({
       success: true,
@@ -44,20 +43,12 @@ export const createTicketCommentController = async (req, res, next) => {
   }
 };
 
-
-
 export const getTicketCommentsController = async (req, res, next) => {
   try {
-    const ticket = await fetchTicketById(req.params.id);
+    const ticketId = assertValidUUID(req.params.id, "ticket ID");
+    const ticket = await fetchTicketById(ticketId);
 
-    if (!ticket) {
-      return res.status(404).json({
-        success: false,
-        message: "Ticket not found",
-      });
-    }
-
-    const allowed = await checkTicketAccess(ticket, req);
+    const allowed = await canAccessTicket(ticket, req.profile);
 
     if (!allowed) {
       return res.status(403).json({
@@ -66,7 +57,7 @@ export const getTicketCommentsController = async (req, res, next) => {
       });
     }
 
-    const comments = await fetchTicketComments(req.params.id);
+    const comments = await fetchTicketComments(ticketId);
 
     res.status(200).json({
       success: true,
@@ -77,27 +68,3 @@ export const getTicketCommentsController = async (req, res, next) => {
     next(error);
   }
 };
-
-
-const checkTicketAccess = async (ticket, req) => {
-  const role = req.profile.role;
-  const userId = req.profile.id;
-
-  if (role === "admin") return true;
-
-  if (role === "manager") {
-    if (!ticket.project_id) return false;
-
-    return await isProjectManager(ticket.project_id, userId);
-  }
-
-  if (role === "employee") {
-    return (
-      ticket.raised_by === userId ||
-      ticket.assigned_to === userId
-    );
-  }
-
-  return false;
-};
-

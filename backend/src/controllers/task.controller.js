@@ -7,58 +7,100 @@ import {
   changeTaskStatus,
   fetchTaskHistory,
   restoreTaskService,
-  fetchTaskForRestore
+  fetchTaskForRestore,
 } from "../services/task.service.js";
-
-import { isProjectManager } from "../services/project.service.js";
+import { fetchProjectById, isProjectMember } from "../services/project.service.js";
+import {
+  canAccessTask,
+  canManageTask,
+  verifyAssigneeEligibility,
+} from "../utils/authorization.js";
+import {
+  assertValidUUID,
+  createHttpError,
+  validateAllowedFields,
+} from "../utils/validation.js";
 
 // Create task
-
 export const createTaskController = async (req, res, next) => {
   try {
     const role = req.profile.role;
+    const userId = req.profile.id;
 
-    // Fields allowed during task creation
     const allowedFields = [
       "project_id",
       "title",
       "description",
+      "assigned_to",
       "priority",
       "status",
       "start_date",
       "due_date",
     ];
+    const body = validateAllowedFields(req.body, allowedFields);
 
-    // Reject unexpected or protected fields
-    const invalidFields = Object.keys(req.body).filter(
-      field => !allowedFields.includes(field)
-    );
+    if (role === "employee") {
+      if (
+        Object.prototype.hasOwnProperty.call(body, "assigned_to") &&
+        body.assigned_to !== null
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "Employees cannot assign tasks",
+        });
+      }
 
-    if (invalidFields.length > 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid fields in request",
-        fields: invalidFields,
-      });
+      if (body.priority === "urgent") {
+        return res.status(403).json({
+          success: false,
+          message: "Employees cannot create urgent-priority tasks",
+        });
+      }
     }
 
-    // Employees cannot create urgent-priority tasks
-    if (role === "employee" && req.body.priority === "urgent") {
-      return res.status(403).json({
-        success: false,
-        message: "Employees cannot create urgent-priority tasks",
-      });
+    let project = null;
+    if (body.project_id !== undefined && body.project_id !== null) {
+      const projectId = assertValidUUID(body.project_id, "project ID");
+      project = await fetchProjectById(projectId);
+
+      if (role === "manager" && project.manager_id !== userId) {
+        return res.status(403).json({
+          success: false,
+          message: "You can only create tasks in projects you manage",
+        });
+      }
+
+      if (role === "employee") {
+        const isMember = await isProjectMember(project.id, userId);
+        if (!isMember) {
+          return res.status(403).json({
+            success: false,
+            message: "You can only create tasks in projects you are a member of",
+          });
+        }
+      }
+    } else if (role !== "admin") {
+      throw createHttpError(400, "Project ID is required");
+    }
+
+    let assignedTo = body.assigned_to ?? null;
+    if (role === "employee") {
+      // Employees only have access to tasks assigned to them.
+      assignedTo = userId;
+    } else if (assignedTo !== null) {
+      await verifyAssigneeEligibility(assignedTo, project);
     }
 
     const taskData = {
-      project_id: req.body.project_id,
-      title: req.body.title,
-      description: req.body.description,
-      priority: req.body.priority,
-      status: req.body.status,
-      start_date: req.body.start_date,
-      due_date: req.body.due_date,
-      created_by: req.profile.id,
+      project_id: project ? project.id : null,
+      title: body.title,
+      description: body.description,
+      assigned_to: assignedTo,
+      priority: body.priority,
+      status: body.status,
+      start_date: body.start_date,
+      due_date: body.due_date,
+      created_by: userId,
     };
 
     const task = await addTask(taskData);
@@ -68,33 +110,18 @@ export const createTaskController = async (req, res, next) => {
       message: "Task created successfully",
       data: task,
     });
-
   } catch (error) {
     next(error);
   }
 };
 
-
 // Get all tasks
-
 export const getAllTasksController = async (req, res, next) => {
   try {
     const role = req.profile.role;
     const userId = req.profile.id;
 
-    let tasks = await fetchAllTasks();
-
-    if (role === "manager") {
-      tasks = tasks.filter(
-        (task) => task.manager_id === userId
-      );
-    }
-
-    if (role === "employee") {
-      tasks = tasks.filter(
-        (task) => task.assigned_to === userId
-      );
-    }
+    const tasks = await fetchAllTasks(userId, role);
 
     res.status(200).json({
       success: true,
@@ -107,13 +134,9 @@ export const getAllTasksController = async (req, res, next) => {
 };
 
 // Get task by ID
-
 export const getTaskByIdController = async (req, res, next) => {
   try {
-    const taskId = req.params.id;
-    const role = req.profile.role;
-    const userId = req.profile.id;
-
+    const taskId = assertValidUUID(req.params.id, "task ID");
     const task = await fetchTaskById(taskId);
 
     if (!task) {
@@ -123,29 +146,11 @@ export const getTaskByIdController = async (req, res, next) => {
       });
     }
 
-    // Manager can view tasks only in projects they manage
-    if (role === "manager") {
-      const allowed = await isProjectManager(
-        task.project_id,
-        userId
-      );
-
-      if (!allowed) {
-        return res.status(403).json({
-          success: false,
-          message: "You cannot access tasks outside your projects",
-        });
-      }
-    }
-
-    // Employee can view only tasks assigned to them
-    if (
-      role === "employee" &&
-      task.assigned_to !== userId
-    ) {
+    const allowed = await canAccessTask(task, req.profile);
+    if (!allowed) {
       return res.status(403).json({
         success: false,
-        message: "You can access only tasks assigned to you",
+        message: "You are not authorized to access this task",
       });
     }
 
@@ -159,14 +164,12 @@ export const getTaskByIdController = async (req, res, next) => {
 };
 
 // Update task
-
 export const updateTaskController = async (req, res, next) => {
   try {
     const role = req.profile.role;
-    const taskId = req.params.id;
+    const taskId = assertValidUUID(req.params.id, "task ID");
     const userId = req.profile.id;
 
-    // Fetch existing task
     const existingTask = await fetchTaskById(taskId);
 
     if (!existingTask) {
@@ -176,26 +179,31 @@ export const updateTaskController = async (req, res, next) => {
       });
     }
 
-    // Manager can update only tasks in managed projects
-    if (role === "manager") {
-      const allowed = await isProjectManager(
-        existingTask.project_id,
-        userId
-      );
-
-      if (!allowed) {
-        return res.status(403).json({
-          success: false,
-          message: "You can update tasks only in projects you manage",
-        });
-      }
+    const allowed = await canAccessTask(existingTask, req.profile);
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to update this task",
+      });
     }
 
-    // Employees cannot change priority or assignment
+    const allowedFields = [
+      "title",
+      "description",
+      "assigned_to",
+      "priority",
+      "status",
+      "start_date",
+      "due_date",
+    ];
+    const body = validateAllowedFields(req.body, allowedFields, {
+      requireNonEmpty: true,
+    });
+
     if (
       role === "employee" &&
-      ["priority", "assigned_to"].some(field =>
-        Object.prototype.hasOwnProperty.call(req.body, field)
+      ["priority", "assigned_to"].some((field) =>
+        Object.prototype.hasOwnProperty.call(body, field)
       )
     ) {
       return res.status(403).json({
@@ -204,22 +212,14 @@ export const updateTaskController = async (req, res, next) => {
       });
     }
 
-    // Employees can edit only their assigned tasks
-    if (
-      role === "employee" &&
-      existingTask.assigned_to !== userId
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "You can edit only tasks assigned to you",
-      });
+    if (body.assigned_to !== undefined && body.assigned_to !== null) {
+      const project = existingTask.project_id
+        ? await fetchProjectById(existingTask.project_id)
+        : null;
+      await verifyAssigneeEligibility(body.assigned_to, project);
     }
 
-    const task = await editTask(
-      taskId,
-      req.body,
-      userId
-    );
+    const task = await editTask(taskId, body, userId, existingTask);
 
     if (!task) {
       return res.status(404).json({
@@ -233,21 +233,17 @@ export const updateTaskController = async (req, res, next) => {
       message: "Task updated successfully",
       data: task,
     });
-
   } catch (error) {
     next(error);
   }
 };
 
 // Delete task
-
 export const deleteTaskController = async (req, res, next) => {
   try {
     const userId = req.profile.id;
-    const role = req.profile.role;
-    const taskId = req.params.id;
+    const taskId = assertValidUUID(req.params.id, "task ID");
 
-    // Fetch task details
     const existingTask = await fetchTaskById(taskId);
 
     if (!existingTask) {
@@ -257,19 +253,12 @@ export const deleteTaskController = async (req, res, next) => {
       });
     }
 
-    // Manager can delete only tasks in managed projects
-    if (role === "manager") {
-      const allowed = await isProjectManager(
-        existingTask.project_id,
-        userId
-      );
-
-      if (!allowed) {
-        return res.status(403).json({
-          success: false,
-          message: "You can delete tasks only in projects you manage",
-        });
-      }
+    const allowed = await canManageTask(existingTask, req.profile);
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You can delete tasks only in projects you manage",
+      });
     }
 
     const task = await removeTask(taskId, userId);
@@ -286,19 +275,17 @@ export const deleteTaskController = async (req, res, next) => {
       message: "Task deleted successfully",
       data: task,
     });
-
   } catch (error) {
     next(error);
   }
 };
 
+// Update task status
 export const updateTaskStatusController = async (req, res, next) => {
   try {
-    const role = req.profile.role;
-    const taskId = req.params.id;
+    const taskId = assertValidUUID(req.params.id, "task ID");
     const userId = req.profile.id;
 
-    // Fetch existing task
     const existingTask = await fetchTaskById(taskId);
 
     if (!existingTask) {
@@ -308,37 +295,19 @@ export const updateTaskStatusController = async (req, res, next) => {
       });
     }
 
-    // Manager can update status only in managed projects
-    if (role === "manager") {
-      const allowed = await isProjectManager(
-        existingTask.project_id,
-        userId
-      );
-
-      if (!allowed) {
-        return res.status(403).json({
-          success: false,
-          message: "You can update task status only in projects you manage",
-        });
-      }
-    }
-
-    // Employee can update only assigned tasks
-    if (
-      role === "employee" &&
-      existingTask.assigned_to !== userId
-    ) {
+    const allowed = await canAccessTask(existingTask, req.profile);
+    if (!allowed) {
       return res.status(403).json({
         success: false,
-        message: "You can update only tasks assigned to you",
+        message: "You are not authorized to update this task status",
       });
     }
 
-    const task = await changeTaskStatus(
-      taskId,
-      req.body.status,
-      userId
-    );
+    const body = validateAllowedFields(req.body, ["status"], {
+      requireNonEmpty: true,
+    });
+
+    const task = await changeTaskStatus(taskId, body.status, userId);
 
     if (!task) {
       return res.status(404).json({
@@ -352,21 +321,16 @@ export const updateTaskStatusController = async (req, res, next) => {
       message: "Task status updated successfully",
       data: task,
     });
-
   } catch (error) {
     next(error);
   }
 };
 
 // Get task history
-
 export const getTaskHistoryController = async (req, res, next) => {
   try {
-    const taskId = req.params.id;
-    const role = req.profile.role;
-    const userId = req.profile.id;
+    const taskId = assertValidUUID(req.params.id, "task ID");
 
-    // First verify that the task exists and is active
     const task = await fetchTaskById(taskId);
 
     if (!task) {
@@ -376,29 +340,11 @@ export const getTaskHistoryController = async (req, res, next) => {
       });
     }
 
-    // Manager can access history only for their projects
-    if (role === "manager") {
-      const allowed = await isProjectManager(
-        task.project_id,
-        userId
-      );
-
-      if (!allowed) {
-        return res.status(403).json({
-          success: false,
-          message: "You cannot access history of tasks outside your projects",
-        });
-      }
-    }
-
-    // Employee can access history only for assigned tasks
-    if (
-      role === "employee" &&
-      task.assigned_to !== userId
-    ) {
+    const allowed = await canAccessTask(task, req.profile);
+    if (!allowed) {
       return res.status(403).json({
         success: false,
-        message: "You can access history only for tasks assigned to you",
+        message: "You are not authorized to access history for this task",
       });
     }
 
@@ -414,13 +360,12 @@ export const getTaskHistoryController = async (req, res, next) => {
   }
 };
 
+// Restore deleted task
 export const restoreTaskController = async (req, res, next) => {
   try {
     const userId = req.profile.id;
-    const role = req.profile.role;
-    const taskId = req.params.id;
+    const taskId = assertValidUUID(req.params.id, "task ID");
 
-    // Retrieve deleted task, including soft-deleted records
     const existingTask = await fetchTaskForRestore(taskId);
 
     if (!existingTask) {
@@ -430,19 +375,12 @@ export const restoreTaskController = async (req, res, next) => {
       });
     }
 
-    // Manager can restore only tasks in managed projects
-    if (role === "manager") {
-      const allowed = await isProjectManager(
-        existingTask.project_id,
-        userId
-      );
-
-      if (!allowed) {
-        return res.status(403).json({
-          success: false,
-          message: "You can restore tasks only in projects you manage",
-        });
-      }
+    const allowed = await canManageTask(existingTask, req.profile);
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You can restore tasks only in projects you manage",
+      });
     }
 
     const task = await restoreTaskService(taskId, userId);
@@ -459,7 +397,6 @@ export const restoreTaskController = async (req, res, next) => {
       message: "Task restored successfully",
       data: task,
     });
-
   } catch (error) {
     next(error);
   }

@@ -30,10 +30,16 @@ router.get(
   getAttachmentsController
 );
 
+// List task attachments
+router.get(
+  "/tasks/:taskId/attachments",
+  getAttachmentsController
+);
 
 // Generate download URL
 router.get(
   "/attachments/:attachmentId/download",
   downloadAttachmentController
 );
+
 export default router;

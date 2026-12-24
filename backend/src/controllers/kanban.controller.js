@@ -1,43 +1,21 @@
-
 import {
   fetchKanbanBoard,
   updateKanbanTaskStatus,
 } from "../services/kanban.service.js";
-
 import { fetchProjectById } from "../services/project.service.js";
-import {
-  isProjectManager,
-  isProjectMember,
-} from "../services/project.service.js";
-
 import { fetchTaskById } from "../services/task.service.js";
-
-
-const checkProjectAccess = async (project, req) => {
-  const role = req.profile.role;
-  const userId = req.profile.id;
-
-  if (role === "admin") return true;
-
-  if (role === "manager") {
-    return await isProjectManager(project.id, userId);
-  }
-
-  if (role === "employee") {
-    return await isProjectMember(project.id, userId);
-  }
-
-  return false;
-};
-
+import { canAccessProject, canAccessTask } from "../utils/authorization.js";
+import {
+  assertValidUUID,
+  validateAllowedFields,
+} from "../utils/validation.js";
 
 export const getKanbanBoardController = async (req, res, next) => {
   try {
-    const projectId = req.params.projectId;
-
+    const projectId = assertValidUUID(req.params.projectId, "project ID");
     const project = await fetchProjectById(projectId);
 
-    const allowed = await checkProjectAccess(project, req);
+    const allowed = await canAccessProject(project, req.profile);
 
     if (!allowed) {
       return res.status(403).json({
@@ -58,17 +36,17 @@ export const getKanbanBoardController = async (req, res, next) => {
   }
 };
 
-
 // Move task between Kanban columns
-
 export const moveKanbanTaskController = async (req, res, next) => {
   try {
-    const { taskId } = req.params;
-    const { status } = req.body;
-    const role = req.profile.role;
-    const userId = req.profile.id;
+    const taskId = assertValidUUID(
+      req.params.taskId || req.params.id,
+      "task ID"
+    );
+    const body = validateAllowedFields(req.body, ["status"], {
+      requireNonEmpty: true,
+    });
 
-    // Retrieve task
     const task = await fetchTaskById(taskId);
 
     if (!task) {
@@ -78,20 +56,7 @@ export const moveKanbanTaskController = async (req, res, next) => {
       });
     }
 
-    // Retrieve active parent project
-    const project = await fetchProjectById(task.project_id);
-
-    let allowed = false;
-
-    if (role === "admin") {
-      allowed = true;
-    } else if (role === "manager") {
-      allowed = await isProjectManager(project.id, userId);
-    } else if (role === "employee") {
-      const isMember = await isProjectMember(project.id, userId);
-
-      allowed = isMember && task.assigned_to === userId;
-    }
+    const allowed = await canAccessTask(task, req.profile);
 
     if (!allowed) {
       return res.status(403).json({
@@ -100,7 +65,11 @@ export const moveKanbanTaskController = async (req, res, next) => {
       });
     }
 
-    const updatedTask = await updateKanbanTaskStatus(taskId, status);
+    const updatedTask = await updateKanbanTaskStatus(
+      taskId,
+      body.status,
+      req.profile.id
+    );
 
     if (!updatedTask) {
       return res.status(404).json({

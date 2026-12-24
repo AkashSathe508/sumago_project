@@ -1,4 +1,3 @@
-
 import {
   fetchAllProjects,
   addProject,
@@ -6,11 +5,14 @@ import {
   removeProjectById,
   editProject,
 } from "../services/project.service.js";
-
 import {
-  isProjectManager,
-  isProjectMember,
-} from "../services/project.service.js";
+  canAccessProject,
+  verifyProfileWithRoles,
+} from "../utils/authorization.js";
+import {
+  assertValidUUID,
+  validateAllowedFields,
+} from "../utils/validation.js";
 
 // Get projects based on user role
 export const getProjects = async (req, res, next) => {
@@ -33,8 +35,47 @@ export const getProjects = async (req, res, next) => {
 // Create project
 export const createProjectController = async (req, res, next) => {
   try {
+    const role = req.profile.role;
+    const userId = req.profile.id;
+
+    if (!["admin", "manager"].includes(role)) {
+      return res.status(403).json({
+        success: false,
+        message: "Employees cannot create projects",
+      });
+    }
+
+    const allowedFields = [
+      "project_name",
+      "description",
+      "manager_id",
+      "status",
+      "start_date",
+      "end_date",
+    ];
+    const body = validateAllowedFields(req.body, allowedFields);
+
+    let managerId = body.manager_id ?? null;
+
+    if (role === "manager") {
+      if (
+        Object.prototype.hasOwnProperty.call(body, "manager_id") &&
+        body.manager_id !== null &&
+        body.manager_id !== userId
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "Managers can only create projects assigned to themselves",
+        });
+      }
+      managerId = userId;
+    } else if (managerId) {
+      await verifyProfileWithRoles(managerId, ["admin", "manager"], "manager_id");
+    }
+
     const project = await addProject({
-      ...req.body,
+      ...body,
+      manager_id: managerId,
     });
 
     res.status(201).json({
@@ -48,23 +89,12 @@ export const createProjectController = async (req, res, next) => {
 };
 
 // Get individual project
-
 export const getProjectByIdController = async (req, res, next) => {
   try {
-    const project = await fetchProjectById(req.params.id);
+    const projectId = assertValidUUID(req.params.id, "project ID");
+    const project = await fetchProjectById(projectId);
 
-    const role = req.profile.role;
-    const userId = req.profile.id;
-
-    let allowed = false;
-
-    if (role === "admin") {
-      allowed = true;
-    } else if (role === "manager") {
-      allowed = await isProjectManager(project.id, userId);
-    } else if (role === "employee") {
-      allowed = await isProjectMember(project.id, userId);
-    }
+    const allowed = await canAccessProject(project, req.profile);
 
     if (!allowed) {
       return res.status(403).json({
@@ -82,11 +112,10 @@ export const getProjectByIdController = async (req, res, next) => {
   }
 };
 
-
-
+// Update project
 export const updateProjectController = async (req, res, next) => {
   try {
-    const projectId = req.params.id;
+    const projectId = assertValidUUID(req.params.id, "project ID");
     const role = req.profile.role;
     const userId = req.profile.id;
 
@@ -98,37 +127,40 @@ export const updateProjectController = async (req, res, next) => {
       });
     }
 
-    // Check whether project exists
     const existingProject = await fetchProjectById(projectId);
 
-    // Manager can update only projects they manage
     if (role === "manager") {
-      const allowed = await isProjectManager(projectId, userId);
-
-      if (!allowed) {
+      if (existingProject.manager_id !== userId) {
         return res.status(403).json({
           success: false,
           message: "You can update only projects you manage",
         });
       }
 
-      // Manager cannot transfer project ownership
-      if (Object.prototype.hasOwnProperty.call(req.body, "manager_id")) {
+      if (
+        req.body &&
+        typeof req.body === "object" &&
+        Object.prototype.hasOwnProperty.call(req.body, "manager_id")
+      ) {
         return res.status(403).json({
           success: false,
           message: "Managers cannot change project ownership",
         });
       }
+    } else if (
+      req.body &&
+      typeof req.body === "object" &&
+      req.body.manager_id !== undefined &&
+      req.body.manager_id !== null
+    ) {
+      await verifyProfileWithRoles(
+        req.body.manager_id,
+        ["admin", "manager"],
+        "manager_id"
+      );
     }
 
-    const project = await editProject(projectId, req.body);
-
-    if (!project) {
-      return res.status(404).json({
-        success: false,
-        message: "Project not found",
-      });
-    }
+    const project = await editProject(projectId, req.body, existingProject);
 
     res.status(200).json({
       success: true,
@@ -141,14 +173,12 @@ export const updateProjectController = async (req, res, next) => {
 };
 
 // Delete project
-
 export const deleteProjectController = async (req, res, next) => {
   try {
-    const projectId = req.params.id;
+    const projectId = assertValidUUID(req.params.id, "project ID");
     const role = req.profile.role;
     const userId = req.profile.id;
 
-    // Only Admin and Manager can delete projects
     if (!["admin", "manager"].includes(role)) {
       return res.status(403).json({
         success: false,
@@ -156,19 +186,13 @@ export const deleteProjectController = async (req, res, next) => {
       });
     }
 
-    // Verify project exists
     const existingProject = await fetchProjectById(projectId);
 
-    // Manager can delete only projects they manage
-    if (role === "manager") {
-      const allowed = await isProjectManager(projectId, userId);
-
-      if (!allowed) {
-        return res.status(403).json({
-          success: false,
-          message: "You can delete only projects you manage",
-        });
-      }
+    if (role === "manager" && existingProject.manager_id !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: "You can delete only projects you manage",
+      });
     }
 
     await removeProjectById(projectId);

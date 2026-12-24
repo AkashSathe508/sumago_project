@@ -21,7 +21,7 @@ const router = express.Router();
 
 // Project routes
 router.get("/", getProjects);
-router.post("/", createProjectController);
+router.post("/", authorizeRoles("admin", "manager"), createProjectController);
 router.get("/:id", getProjectByIdController);
 router.delete("/:id", deleteProjectController);
 router.put("/:id", updateProjectController);

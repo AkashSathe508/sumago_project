@@ -2,29 +2,26 @@ import {
   createTaskComment,
   getTaskComments,
 } from "../models/taskComment.model.js";
+import { assertValidUUID, createHttpError } from "../utils/validation.js";
 
 export const addTaskComment = async (data) => {
   const { task_id, user_id, comment } = data;
 
-  if (!task_id) {
-    throw new Error("Task ID is required");
+  const validTaskId = assertValidUUID(task_id, "task ID");
+  const validUserId = assertValidUUID(user_id, "user ID");
+
+  if (typeof comment !== "string" || !comment.trim()) {
+    throw createHttpError(400, "Comment cannot be empty");
   }
 
-  if (!user_id) {
-    throw new Error("User ID is required");
-  }
-
-  if (!comment || !comment.trim()) {
-    throw new Error("Comment cannot be empty");
-  }
-
-  return await createTaskComment(data);
+  return await createTaskComment({
+    task_id: validTaskId,
+    user_id: validUserId,
+    comment: comment.trim(),
+  });
 };
 
 export const fetchTaskComments = async (taskId) => {
-  if (!taskId) {
-    throw new Error("Task ID is required");
-  }
-
-  return await getTaskComments(taskId);
+  const validTaskId = assertValidUUID(taskId, "task ID");
+  return await getTaskComments(validTaskId);
 };

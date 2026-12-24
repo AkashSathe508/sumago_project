@@ -1,4 +1,5 @@
 import multer from "multer";
+import { createHttpError } from "../utils/validation.js";
 
 const storage = multer.memoryStorage();
 
@@ -16,7 +17,7 @@ const fileFilter = (req, file, cb) => {
   if (allowedTypes.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error("File type not allowed"));
+    cb(createHttpError(400, "File type not allowed"));
   }
 };
 

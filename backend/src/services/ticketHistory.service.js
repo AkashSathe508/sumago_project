@@ -1,9 +1,7 @@
 import { getTicketHistory } from "../models/ticketHistory.model.js";
+import { assertValidUUID } from "../utils/validation.js";
 
 export const fetchTicketHistory = async (ticketId) => {
-  if (!ticketId) {
-    throw new Error("Ticket ID is required");
-  }
-
-  return await getTicketHistory(ticketId);
+  const validId = assertValidUUID(ticketId, "ticket ID");
+  return await getTicketHistory(validId);
 };
