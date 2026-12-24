@@ -1,0 +1,552 @@
+{
+  "info": {
+    "name": "Unified Work & Learning Platform - Module 3 (Helpdesk & Task Management)",
+    "description": "Comprehensive Postman collection for Module 3 backend APIs, including auth checks, projects, members, tickets, tasks, subtasks, comments, attachments, Kanban, calendar, and negative security/validation cases.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "adminToken", "value": "" },
+    { "key": "managerToken", "value": "" },
+    { "key": "employeeToken", "value": "" },
+    { "key": "studentToken", "value": "" },
+    { "key": "projectId", "value": "" },
+    { "key": "employeeId", "value": "" },
+    { "key": "ticketId", "value": "" },
+    { "key": "taskId", "value": "" },
+    { "key": "subtaskId", "value": "" },
+    { "key": "attachmentId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01. Health & Auth",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/health" }
+        },
+        {
+          "name": "Auth Check (Valid Token)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/auth-check"
+          }
+        },
+        {
+          "name": "Missing Token (Expect 401)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/helpdesk/projects" }
+        },
+        {
+          "name": "Invalid Token (Expect 401)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer invalid.jwt.token" }],
+            "url": "{{baseUrl}}/api/helpdesk/projects"
+          }
+        },
+        {
+          "name": "Non-Module-3 Role - Student (Expect 403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/projects"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Projects & Members",
+      "item": [
+        {
+          "name": "Create Project (Manager/Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project_name\": \"Module 3 Sprint\",\n  \"description\": \"Helpdesk & Task Management\",\n  \"status\": \"active\",\n  \"start_date\": \"2026-12-01\",\n  \"end_date\": \"2026-12-31\"\n}"
+            },
+            "url": "{{baseUrl}}/api/helpdesk/projects"
+          }
+        },
+        {
+          "name": "Create Project as Employee (Expect 403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"project_name\": \"Unauthorized Project\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/projects"
+          }
+        },
+        {
+          "name": "List Accessible Projects",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/projects"
+          }
+        },
+        {
+          "name": "Get Project by ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/projects/{{projectId}}"
+          }
+        },
+        {
+          "name": "Get Project with Invalid UUID (Expect 400)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/projects/not-a-uuid"
+          }
+        },
+        {
+          "name": "Update Project",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"on_hold\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/projects/{{projectId}}"
+          }
+        },
+        {
+          "name": "Add Project Member",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{employeeId}}\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/projects/{{projectId}}/members"
+          }
+        },
+        {
+          "name": "Add Duplicate Project Member (Expect 409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{employeeId}}\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/projects/{{projectId}}/members"
+          }
+        },
+        {
+          "name": "List Project Members",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/projects/{{projectId}}/members"
+          }
+        },
+        {
+          "name": "Remove Project Member",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/projects/{{projectId}}/members/{{employeeId}}"
+          }
+        },
+        {
+          "name": "Soft Delete Project",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/projects/{{projectId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Tickets, Comments & History",
+      "item": [
+        {
+          "name": "Create Ticket (Employee)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"VPN connection drops\",\n  \"description\": \"Disconnects every 10 minutes\",\n  \"project_id\": \"{{projectId}}\",\n  \"category\": \"network\",\n  \"priority\": \"high\"\n}"
+            },
+            "url": "{{baseUrl}}/api/helpdesk/tickets"
+          }
+        },
+        {
+          "name": "List Tickets",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tickets"
+          }
+        },
+        {
+          "name": "Get Ticket by ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}"
+          }
+        },
+        {
+          "name": "Assign Ticket (Manager/Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"assigned_to\": \"{{employeeId}}\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/assign"
+          }
+        },
+        {
+          "name": "Update Ticket Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"in_progress\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/status"
+          }
+        },
+        {
+          "name": "Update Ticket Priority (Manager/Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"priority\": \"urgent\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/priority"
+          }
+        },
+        {
+          "name": "Add Ticket Comment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"comment\": \"Checking router logs now\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/comments"
+          }
+        },
+        {
+          "name": "List Ticket Comments",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/comments"
+          }
+        },
+        {
+          "name": "Get Ticket History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/history"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Tasks, Subtasks & Comments",
+      "item": [
+        {
+          "name": "Create Task (Manager/Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project_id\": \"{{projectId}}\",\n  \"title\": \"Implement API tests\",\n  \"description\": \"Cover RBAC and validation\",\n  \"priority\": \"high\",\n  \"start_date\": \"2026-12-10\",\n  \"due_date\": \"2026-12-20\"\n}"
+            },
+            "url": "{{baseUrl}}/api/helpdesk/tasks"
+          }
+        },
+        {
+          "name": "List Tasks",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks"
+          }
+        },
+        {
+          "name": "Get Task by ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Assign Task (Manager/Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"assigned_to\": \"{{employeeId}}\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/assign"
+          }
+        },
+        {
+          "name": "Update Task",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"description\": \"Updated description\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Update Task Priority as Employee (Expect 403)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"priority\": \"low\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Update Task Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"in_progress\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/status"
+          }
+        },
+        {
+          "name": "Get Task History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/history"
+          }
+        },
+        {
+          "name": "Soft Delete Task",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Restore Deleted Task",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/restore"
+          }
+        },
+        {
+          "name": "Create Subtask",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Write positive test cases\",\n  \"assigned_to\": \"{{employeeId}}\",\n  \"due_date\": \"2026-12-18\"\n}"
+            },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/subtasks"
+          }
+        },
+        {
+          "name": "List Subtasks",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/subtasks"
+          }
+        },
+        {
+          "name": "Update Subtask",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"completed\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/subtasks/{{subtaskId}}"
+          }
+        },
+        {
+          "name": "Delete Subtask (Manager/Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks/subtasks/{{subtaskId}}"
+          }
+        },
+        {
+          "name": "Add Task Comment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"comment\": \"Test suite ready\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/comments"
+          }
+        },
+        {
+          "name": "List Task Comments",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/comments"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Attachments",
+      "item": [
+        {
+          "name": "Upload Ticket Attachment",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "file", "type": "file", "src": "" }]
+            },
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/attachments"
+          }
+        },
+        {
+          "name": "List Ticket Attachments",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/attachments"
+          }
+        },
+        {
+          "name": "Upload Task Attachment",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "file", "type": "file", "src": "" }]
+            },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/attachments"
+          }
+        },
+        {
+          "name": "List Task Attachments",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/attachments"
+          }
+        },
+        {
+          "name": "Download Attachment (Signed URL)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/attachments/{{attachmentId}}/download"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Kanban & Calendar",
+      "item": [
+        {
+          "name": "Get Project Kanban Board",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/projects/{{projectId}}/kanban"
+          }
+        },
+        {
+          "name": "Move Kanban Task (Project Route)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"review\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/projects/tasks/{{taskId}}/move"
+          }
+        },
+        {
+          "name": "Move Kanban Task (Task Route Alias)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"completed\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/move"
+          }
+        },
+        {
+          "name": "Get Calendar Tasks",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/calendar/tasks?startDate=2026-12-01&endDate=2026-12-31"
+          }
+        },
+        {
+          "name": "Get Calendar Tasks Invalid Range (Expect 400)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/calendar/tasks?startDate=2026-12-31&endDate=2026-12-01"
+          }
+        }
+      ]
+    }
+  ]
+}
