@@ -4,7 +4,7 @@ import {
 } from "../services/taskComment.service.js";
 import { fetchTaskById } from "../services/task.service.js";
 import { notifyTaskCommentAndMentions } from "../services/notification.service.js";
-import { canAccessTask } from "../utils/authorization.js";
+import { canViewTask } from "../utils/authorization.js";
 import {
   assertValidUUID,
   validateAllowedFields,
@@ -26,7 +26,7 @@ export const createTaskCommentController = async (req, res, next) => {
       });
     }
 
-    const allowed = await canAccessTask(task, req.profile);
+    const allowed = await canViewTask(task, req.profile);
     if (!allowed) {
       return res.status(403).json({
         success: false,
@@ -65,7 +65,7 @@ export const getTaskCommentsController = async (req, res, next) => {
       });
     }
 
-    const allowed = await canAccessTask(task, req.profile);
+    const allowed = await canViewTask(task, req.profile);
     if (!allowed) {
       return res.status(403).json({
         success: false,

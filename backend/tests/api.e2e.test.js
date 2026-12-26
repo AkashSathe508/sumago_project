@@ -1941,3 +1941,254 @@ test("Phase 6: my-work, reports summary/export (.xlsx), and authenticated calend
   assert.ok(icsBody.includes(`UID:ticket-${tktP1Id}@helpdesk.local`));
   assert.equal(icsBody.includes(`UID:task-${tP2Id}@helpdesk.local`), false);
 });
+
+test("Targeted fixes: employee task completion block, reminder retry when email skipped, and subtask assignee parent comments/attachments", async () => {
+  const projRes = await api("/api/helpdesk/projects", {
+    method: "POST",
+    token: users.manager1.token,
+    body: { project_name: `${runTag}_Fixes_Proj` },
+  });
+  assert.equal(projRes.status, 201);
+  const pId = projRes.data.data.id;
+  createdProjectIds.push(pId);
+
+  for (const emp of [users.emp1, users.emp2]) {
+    const addRes = await api(`/api/helpdesk/projects/${pId}/members`, {
+      method: "POST",
+      token: users.manager1.token,
+      body: { userId: emp.id },
+    });
+    assert.equal(addRes.status, 201);
+  }
+
+  // Fix 1: Employee cannot create a task with status "completed"
+  const empCreateCompleted = await api("/api/helpdesk/tasks", {
+    method: "POST",
+    token: users.emp1.token,
+    body: {
+      project_id: pId,
+      title: `${runTag}_Emp_Completed_Create`,
+      status: "completed",
+    },
+  });
+  assert.equal(empCreateCompleted.status, 403);
+
+  // Employee creates task in "todo" and moves to "in_progress", but CANNOT set "completed" via update, status, or Kanban move
+  const empCreateTodo = await api("/api/helpdesk/tasks", {
+    method: "POST",
+    token: users.emp1.token,
+    body: {
+      project_id: pId,
+      title: `${runTag}_Emp_Task`,
+      status: "todo",
+    },
+  });
+  assert.equal(empCreateTodo.status, 201);
+  const empTaskId = empCreateTodo.data.data.id;
+  createdTaskIds.push(empTaskId);
+
+  for (const [path, status] of [
+    [`/api/helpdesk/tasks/${empTaskId}`, "completed"],
+    [`/api/helpdesk/tasks/${empTaskId}/status`, "completed"],
+    [`/api/helpdesk/tasks/${empTaskId}/move`, "completed"],
+    [`/api/helpdesk/projects/tasks/${empTaskId}/move`, "completed"],
+  ]) {
+    const res = await api(path, {
+      method: "PATCH",
+      token: users.emp1.token,
+      body: { status },
+    });
+    assert.equal(res.status, 403);
+  }
+
+  // Manager CAN set task to completed from todo
+  const mgrComplete = await api(`/api/helpdesk/tasks/${empTaskId}/status`, {
+    method: "PATCH",
+    token: users.manager1.token,
+    body: { status: "completed" },
+  });
+  assert.equal(mgrComplete.status, 200);
+  assert.equal(mgrComplete.data.data.status, "completed");
+
+  // Fix 3: Subtask assignee (emp2 on emp1's task) can read/post comments and view/download attachments,
+  // but cannot edit parent task, upload files, or add links.
+  const parentTaskRes = await api("/api/helpdesk/tasks", {
+    method: "POST",
+    token: users.manager1.token,
+    body: {
+      project_id: pId,
+      title: `${runTag}_Fix3_Parent_Task`,
+      assigned_to: users.emp1.id,
+    },
+  });
+  assert.equal(parentTaskRes.status, 201);
+  const parentId = parentTaskRes.data.data.id;
+  createdTaskIds.push(parentId);
+
+  // Manager uploads a file on parent task
+  const fileForm = new FormData();
+  fileForm.append(
+    "file",
+    new Blob(["parent attachment"], { type: "text/plain" }),
+    "parent.txt"
+  );
+  const uploadRes = await api(`/api/helpdesk/tasks/${parentId}/attachments`, {
+    method: "POST",
+    token: users.manager1.token,
+    formData: fileForm,
+  });
+  assert.equal(uploadRes.status, 201);
+  const parentAttId = uploadRes.data.data.id;
+  createdStoragePaths.push(uploadRes.data.data.file_path);
+
+  const subRes = await api(`/api/helpdesk/tasks/${parentId}/subtasks`, {
+    method: "POST",
+    token: users.manager1.token,
+    body: {
+      title: `${runTag}_Fix3_Subtask_Emp2`,
+      assigned_to: users.emp2.id,
+    },
+  });
+  assert.equal(subRes.status, 201);
+
+  // Subtask assignee (emp2) CAN complete their own subtask (subtask rules unchanged)
+  const emp2CompleteSub = await api(
+    `/api/helpdesk/tasks/subtasks/${subRes.data.data.id}`,
+    {
+      method: "PATCH",
+      token: users.emp2.token,
+      body: { status: "completed" },
+    }
+  );
+  assert.equal(emp2CompleteSub.status, 200);
+
+  // Subtask assignee (emp2) CAN post and read comments on parent task
+  const emp2PostComment = await api(`/api/helpdesk/tasks/${parentId}/comments`, {
+    method: "POST",
+    token: users.emp2.token,
+    body: { comment: "Subtask assignee update" },
+  });
+  assert.equal(emp2PostComment.status, 201);
+
+  const emp2GetComments = await api(`/api/helpdesk/tasks/${parentId}/comments`, {
+    token: users.emp2.token,
+  });
+  assert.equal(emp2GetComments.status, 200);
+  assert.equal(emp2GetComments.data.count, 1);
+
+  // Subtask assignee (emp2) CAN view and download parent task attachments
+  const emp2ListAtt = await api(`/api/helpdesk/tasks/${parentId}/attachments`, {
+    token: users.emp2.token,
+  });
+  assert.equal(emp2ListAtt.status, 200);
+  assert.equal(emp2ListAtt.data.count, 1);
+
+  const emp2DownloadAtt = await api(
+    `/api/helpdesk/attachments/${parentAttId}/download`,
+    { token: users.emp2.token }
+  );
+  assert.equal(emp2DownloadAtt.status, 200);
+  assert.ok(emp2DownloadAtt.data.data.signedUrl);
+
+  // Subtask assignee (emp2) CANNOT upload files, add links, or edit parent task
+  const emp2UploadForm = new FormData();
+  emp2UploadForm.append(
+    "file",
+    new Blob(["blocked"], { type: "text/plain" }),
+    "blocked.txt"
+  );
+  const emp2Upload = await api(`/api/helpdesk/tasks/${parentId}/attachments`, {
+    method: "POST",
+    token: users.emp2.token,
+    formData: emp2UploadForm,
+  });
+  assert.equal(emp2Upload.status, 403);
+
+  const emp2AddLink = await api(`/api/helpdesk/tasks/${parentId}/links`, {
+    method: "POST",
+    token: users.emp2.token,
+    body: { url: "https://example.com/blocked" },
+  });
+  assert.equal(emp2AddLink.status, 403);
+
+  const emp2EditParent = await api(`/api/helpdesk/tasks/${parentId}`, {
+    method: "PATCH",
+    token: users.emp2.token,
+    body: { description: "Should fail" },
+  });
+  assert.equal(emp2EditParent.status, 403);
+
+  // Fix 2: Reminder skipped email does NOT keep helpdesk_email_log row; retries when SMTP configured without duplicating notification
+  const todayIST = getTodayIST();
+  const tomorrowIST = addDaysToDateStr(todayIST, 1);
+
+  const remTaskRes = await api("/api/helpdesk/tasks", {
+    method: "POST",
+    token: users.manager1.token,
+    body: {
+      project_id: pId,
+      title: `${runTag}_Fix2_Skipped_Retry_Task`,
+      assigned_to: users.emp2.id,
+      due_date: tomorrowIST,
+    },
+  });
+  assert.equal(remTaskRes.status, 201);
+  const remTaskId = remTaskRes.data.data.id;
+  createdTaskIds.push(remTaskId);
+
+  try {
+    // Simulate unconfigured/disabled SMTP returning { skipped: true }
+    setHelpdeskEmailSender(async () => ({ skipped: true }));
+    await runHelpdeskRemindersNow(todayIST);
+    await runHelpdeskRemindersNow(todayIST);
+
+    const logAfterSkip = await pool.query(
+      `SELECT id FROM public.helpdesk_email_log WHERE entity_id = $1::UUID`,
+      [remTaskId]
+    );
+    assert.equal(logAfterSkip.rowCount, 0);
+
+    const notifsAfterSkip = await pool.query(
+      `SELECT id FROM public.notifications
+       WHERE user_id = $1::UUID AND entity_id = $2::UUID AND type = 'task_due_tomorrow'`,
+      [users.emp2.id, remTaskId]
+    );
+    assert.equal(notifsAfterSkip.rowCount, 1);
+
+    // Now simulate SMTP configured -> email succeeds on retry, log row saved, still only 1 notification
+    const retriedEmails = [];
+    setHelpdeskEmailSender(async (mail) => {
+      retriedEmails.push(mail);
+      return { messageId: "retried-1" };
+    });
+
+    await runHelpdeskRemindersNow(todayIST);
+    assert.ok(
+      retriedEmails.some(
+        (m) =>
+          m.to === users.emp2.email &&
+          m.subject.includes(`${runTag}_Fix2_Skipped_Retry_Task`)
+      )
+    );
+
+    const logAfterSend = await pool.query(
+      `SELECT id FROM public.helpdesk_email_log WHERE entity_id = $1::UUID`,
+      [remTaskId]
+    );
+    assert.equal(logAfterSend.rowCount, 1);
+
+    const notifsAfterRetry = await pool.query(
+      `SELECT id FROM public.notifications
+       WHERE user_id = $1::UUID AND entity_id = $2::UUID AND type = 'task_due_tomorrow'`,
+      [users.emp2.id, remTaskId]
+    );
+    assert.equal(notifsAfterRetry.rowCount, 1);
+
+    // Subsequent run does not re-send email
+    const countBeforeNext = retriedEmails.length;
+    await runHelpdeskRemindersNow(todayIST);
+    assert.equal(retriedEmails.length, countBeforeNext);
+  } finally {
+    setHelpdeskEmailSender(null);
+  }
+});

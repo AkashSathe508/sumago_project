@@ -26,6 +26,40 @@ export const addDaysToDateStr = (dateStr, days) => {
   return dt.toISOString().slice(0, 10);
 };
 
+const ensureNotificationOnce = async ({
+  user_id,
+  type,
+  entity_type,
+  entity_id,
+  title,
+  message,
+}) => {
+  const existing = await pool.query(
+    `SELECT id
+     FROM public.notifications
+     WHERE user_id = $1::UUID
+       AND type = $2
+       AND entity_type = $3
+       AND entity_id = $4::UUID
+       AND message = $5
+     LIMIT 1;`,
+    [user_id, type, entity_type, entity_id, message]
+  );
+
+  if (existing.rowCount > 0) {
+    return existing.rows[0];
+  }
+
+  return await createNotification({
+    user_id,
+    type,
+    entity_type,
+    entity_id,
+    title,
+    message,
+  });
+};
+
 const claimAndDispatch = async ({
   dedupKey,
   eventType,
@@ -53,19 +87,19 @@ const claimAndDispatch = async ({
   );
 
   if (claim.rowCount === 0) {
-    return "skipped";
+    return "already_sent";
   }
 
   const logId = claim.rows[0].id;
 
   try {
-    await sendHelpdeskEmail({
+    const mailResult = await sendHelpdeskEmail({
       to: recipientEmail,
       subject: emailSubject,
       text: emailText,
     });
 
-    await createNotification({
+    await ensureNotificationOnce({
       user_id: recipientId,
       type: eventType,
       entity_type: entityType,
@@ -73,6 +107,14 @@ const claimAndDispatch = async ({
       title,
       message,
     });
+
+    if (mailResult?.skipped) {
+      await pool.query(
+        `DELETE FROM public.helpdesk_email_log WHERE id = $1::UUID;`,
+        [logId]
+      );
+      return "email_skipped";
+    }
 
     return "sent";
   } catch (error) {
@@ -102,6 +144,7 @@ export const runHelpdeskRemindersNow = async (referenceDate = null) => {
     tasksOverdueSent: 0,
     ticketEscalationsSent: 0,
     skippedDuplicates: 0,
+    skippedEmails: 0,
     failed: 0,
   };
 
@@ -163,8 +206,10 @@ export const runHelpdeskRemindersNow = async (referenceDate = null) => {
     if (outcome === "sent") {
       if (isDueTomorrow) summary.tasksDueTomorrowSent += 1;
       else summary.tasksOverdueSent += 1;
-    } else if (outcome === "skipped") {
+    } else if (outcome === "already_sent") {
       summary.skippedDuplicates += 1;
+    } else if (outcome === "email_skipped") {
+      summary.skippedEmails += 1;
     } else {
       summary.failed += 1;
     }
@@ -228,8 +273,10 @@ export const runHelpdeskRemindersNow = async (referenceDate = null) => {
 
       if (outcome === "sent") {
         summary.ticketEscalationsSent += 1;
-      } else if (outcome === "skipped") {
+      } else if (outcome === "already_sent") {
         summary.skippedDuplicates += 1;
+      } else if (outcome === "email_skipped") {
+        summary.skippedEmails += 1;
       } else {
         summary.failed += 1;
       }

@@ -28,18 +28,16 @@ export const VALID_TASK_STATUSES = [
 export const VALID_TASK_SOURCES = ["manual", "meeting", "field"];
 
 /**
- * Enforce that only a manager or admin can move a task from review to completed.
+ * Enforce that only a manager or admin can set a task status to completed.
  */
 export const assertCanTransitionTaskStatus = (existingTask, nextStatus, profile) => {
   if (
-    existingTask &&
-    existingTask.status === "review" &&
     nextStatus === "completed" &&
     !["admin", "manager"].includes(profile?.role)
   ) {
     throw createHttpError(
       403,
-      "Only a manager or admin can move a task from review to completed"
+      "Only a manager or admin can set a task status to completed"
     );
   }
 };

@@ -63,6 +63,10 @@ export const createTaskController = async (req, res, next) => {
       }
     }
 
+    if (body.status !== undefined) {
+      assertCanTransitionTaskStatus(null, body.status, req.profile);
+    }
+
     let project = null;
     if (body.project_id !== undefined && body.project_id !== null) {
       const projectId = assertValidUUID(body.project_id, "project ID");

@@ -7,14 +7,23 @@ import {
 } from "../services/attachment.service.js";
 import { fetchTaskById } from "../services/task.service.js";
 import { fetchTicketById } from "../services/ticket.service.js";
-import { canAccessTask, canAccessTicket } from "../utils/authorization.js";
+import {
+  canAccessTask,
+  canAccessTicket,
+  canViewTask,
+} from "../utils/authorization.js";
 import {
   assertValidUUID,
   createHttpError,
   validateAllowedFields,
 } from "../utils/validation.js";
 
-const verifyParentWriteAccess = async (taskId, ticketId, profile) => {
+const verifyParentAccess = async (
+  taskId,
+  ticketId,
+  profile,
+  { write = true } = {}
+) => {
   if (taskId && ticketId) {
     throw createHttpError(400, "Provide either task ID or ticket ID");
   }
@@ -35,7 +44,9 @@ const verifyParentWriteAccess = async (taskId, ticketId, profile) => {
       throw createHttpError(404, "Task not found");
     }
 
-    allowed = await canAccessTask(task, profile);
+    allowed = write
+      ? await canAccessTask(task, profile)
+      : await canViewTask(task, profile);
   }
 
   if (ticketId) {
@@ -51,8 +62,12 @@ const verifyParentWriteAccess = async (taskId, ticketId, profile) => {
 export const uploadAttachmentController = async (req, res, next) => {
   try {
     const { taskId, ticketId } = req.params;
-    const { allowed, validTaskId, validTicketId } =
-      await verifyParentWriteAccess(taskId, ticketId, req.profile);
+    const { allowed, validTaskId, validTicketId } = await verifyParentAccess(
+      taskId,
+      ticketId,
+      req.profile,
+      { write: true }
+    );
 
     if (!allowed) {
       return res.status(403).json({
@@ -85,8 +100,12 @@ export const uploadAttachmentController = async (req, res, next) => {
 export const addLinkController = async (req, res, next) => {
   try {
     const { taskId, ticketId } = req.params;
-    const { allowed, validTaskId, validTicketId } =
-      await verifyParentWriteAccess(taskId, ticketId, req.profile);
+    const { allowed, validTaskId, validTicketId } = await verifyParentAccess(
+      taskId,
+      ticketId,
+      req.profile,
+      { write: true }
+    );
 
     if (!allowed) {
       return res.status(403).json({
@@ -121,8 +140,12 @@ export const addLinkController = async (req, res, next) => {
 export const getAttachmentsController = async (req, res, next) => {
   try {
     const { ticketId, taskId } = req.params;
-    const { allowed, validTaskId, validTicketId } =
-      await verifyParentWriteAccess(taskId, ticketId, req.profile);
+    const { allowed, validTaskId, validTicketId } = await verifyParentAccess(
+      taskId,
+      ticketId,
+      req.profile,
+      { write: false }
+    );
 
     if (!allowed) {
       return res.status(403).json({
@@ -175,7 +198,7 @@ export const downloadAttachmentController = async (req, res, next) => {
         });
       }
 
-      allowed = await canAccessTask(task, req.profile);
+      allowed = await canViewTask(task, req.profile);
     }
 
     if (attachment.ticket_id) {

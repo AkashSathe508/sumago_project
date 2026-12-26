@@ -124,8 +124,8 @@ Middleware pipeline on `/api/helpdesk`:
 | Raise ticket (`POST /tickets`) | Yes | Managed project or general | Member project or general (cannot set `assigned_to`) |
 | View / Comment / Update status on ticket | All active | Managed project tickets, or raised by / assigned to self | Tickets raised by or assigned to self |
 | Assign / Update priority on ticket | Yes | Managed project tickets | No (`403`) |
-| Create task (`POST /tasks`) | Yes (`project_id` optional) | Managed projects only | Member projects only (no `urgent`, no `assigned_to` override) |
-| View / Update / Status / Kanban move / Subtasks / Comments / Attachments on task | All active | Managed project tasks | Assigned tasks in active member projects (cannot edit `priority`/`assigned_to`); subtask assignees can view parent task + own subtask and update own subtask status only |
+| Create task (`POST /tasks`) | Yes (`project_id` optional) | Managed projects only | Member projects only (no `urgent`, no `assigned_to` override, cannot set `completed`) |
+| View / Update / Status / Kanban move / Subtasks / Comments / Attachments on task | All active | Managed project tasks | Assigned tasks in active member projects (cannot edit `priority`/`assigned_to` or set `completed`); subtask assignees can view parent task, own subtask (status-only), read/post parent comments, and view/download parent attachments |
 | Assign / Delete / Restore task & Delete subtask | Yes | Managed project tasks | No (`403`) |
 | Calendar tasks (`GET /calendar/tasks`, `GET /calendar/tasks.ics`) | All active | Managed project tasks | Assigned tasks in active member projects |
 | My Work (`GET /my-work`) | Own items (`overdue`, `due_today`, `due_this_week` IST) | Own items | Own items |
@@ -162,13 +162,13 @@ Middleware pipeline on `/api/helpdesk`:
 - `GET /:id/history` — Get ticket history
 
 ### Tasks, Subtasks & Comments (`/api/helpdesk/tasks`)
-- `POST /` — Create task (`priority`: `low | medium | high | urgent`, `status`: `todo | in_progress | review | completed | blocked`, `estimated_hours >= 0`, `source`: `manual | meeting | field`)
+- `POST /` — Create task (`priority`: `low | medium | high | urgent`, `status`: `todo | in_progress | review | completed | blocked`, `estimated_hours >= 0`, `source`: `manual | meeting | field`; setting `completed` restricted to `manager`/`admin`)
 - `GET /` — List accessible active tasks
 - `GET /:id` — Get task by ID (includes `estimated_hours` and `actual_hours`)
-- `PATCH /:id` — Update task (moving `review -> completed` restricted to `manager`/`admin`)
+- `PATCH /:id` — Update task (setting `completed` restricted to `manager`/`admin`)
 - `PATCH /:id/assign` — Assign task & record `task_history` (`admin`, `manager`)
-- `PATCH /:id/status` — Update status & record `task_history` (`review -> completed` restricted to `manager`/`admin`)
-- `PATCH /:id/move` — Move Kanban status & record `task_history` (`review -> completed` restricted to `manager`/`admin`)
+- `PATCH /:id/status` — Update status & record `task_history` (setting `completed` restricted to `manager`/`admin`)
+- `PATCH /:id/move` — Move Kanban status & record `task_history` (setting `completed` restricted to `manager`/`admin`)
 - `GET /:id/history` — Get task history
 - `DELETE /:id` — Soft delete task (`admin`, `manager`)
 - `PATCH /:id/restore` — Restore soft-deleted task (`admin`, `manager`)
@@ -193,7 +193,7 @@ Middleware pipeline on `/api/helpdesk`:
 
 ### Kanban & Calendar
 - `GET /api/helpdesk/projects/:projectId/kanban` — Grouped Kanban board (`todo`, `in_progress`, `review`, `completed`, `blocked`)
-- `PATCH /api/helpdesk/projects/tasks/:taskId/move` — Move task between Kanban columns (alias: `PATCH /api/helpdesk/tasks/:id/move`; `review -> completed` restricted to `manager`/`admin`)
+- `PATCH /api/helpdesk/projects/tasks/:taskId/move` — Move task between Kanban columns (alias: `PATCH /api/helpdesk/tasks/:id/move`; setting `completed` restricted to `manager`/`admin`)
 - `GET /api/helpdesk/calendar/tasks?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD` — Calendar items (`type`: `task | subtask | ticket`, including projectless tasks) in range
 - `GET /api/helpdesk/calendar/tasks.ics` — Authenticated iCalendar (`.ics`) download of the user's deadlines (supports optional `startDate` & `endDate` query filters)
 
