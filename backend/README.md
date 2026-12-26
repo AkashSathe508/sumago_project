@@ -210,3 +210,25 @@ Import `backend/postman/module3_helpdesk.postman_collection.json` into Postman a
    NODE_ENV=production npm start
    ```
 5. Place behind Nginx / reverse proxy with HTTPS and verify `GET /api/health` returns `200`.
+
+---
+
+## 10. Module 4: Spardha Pariksha Backend (`/api/exams`)
+
+Added beside Module 3 without modifying Module 3 files or existing database tables.
+
+### Setup & Migration
+1. Apply `backend/migrations/101_module4_tables.sql` (creates 13 UUID tables with RLS enabled and no public policies).
+2. Ensure private Supabase Storage bucket `module4-content` exists.
+3. Optional SMTP variables in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `ENABLE_EXAM_REMINDER_CRON`, `DISABLE_EXAM_EMAILS`).
+
+### Endpoints (`/api/exams`)
+- **Public (Visitor):** `GET /`, `GET /categories`, `GET /dates?month=&year=`, `GET /closing-soon?days=7`, `GET /gk`, `GET /blogs`, `GET /blogs/:id`, `GET /:id`
+- **Student (`student`, `admin`):** `POST /:id/follow`, `DELETE /:id/follow`, `GET /notes`, `GET /notes/:id/download`, `GET /videos`, `GET /tests`, `GET /tests/:id`, `POST /tests/:id/submit`, `GET /results/:id`, `GET /quiz/today`, `GET /me/dashboard`, `GET /summary`
+- **Admin / Content Writer (`content_writer`, `admin` under `/api/exams/admin`):** `POST/PUT /exams`, `POST/PUT /dates`, `POST/PUT /notes` (PDF), `POST/PUT /videos`, `GET/POST/PUT /questions`, `POST /questions/upload` (Excel), `POST/PUT /tests`, `POST/PUT /gk`, `POST/PUT /blogs` (image)
+
+### Tests & Postman
+- Run tests: `cd backend && npm test` (`module4.unit.test.js`, `module4.api.test.js`)
+- Postman collection: `backend/postman/module4_exams.postman_collection.json`
+- Test cases doc: `docs/module4_test_cases.md`
+

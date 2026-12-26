@@ -14,6 +14,7 @@ import taskCommentRoutes from "./routes/taskComment.routes.js";
 import attachmentRoutes from "./routes/attachment.routes.js";
 import kanbanRoutes from "./routes/kanban.routes.js";
 import calendarRoutes from "./routes/calendar.routes.js";
+import module4Routes from "./routes/module4.routes.js";
 
 // Middlewares
 import notFound from "./middleware/notFound.middleware.js";
@@ -76,6 +77,9 @@ app.use("/api/helpdesk/tasks", taskCommentRoutes);
 app.use("/api/helpdesk", attachmentRoutes);
 app.use("/api/helpdesk/projects", kanbanRoutes);
 app.use("/api/helpdesk/calendar", calendarRoutes);
+
+// Module 4: Spardha Pariksha
+app.use("/api/exams", module4Routes);
 
 // 5. 404 Not Found middleware
 app.use(notFound);
