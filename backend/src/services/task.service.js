@@ -13,17 +13,36 @@ import {
   assertValidUUID,
   createHttpError,
   formatDateOnly,
+  parseNonNegativeNumber,
   parseStrictDate,
 } from "../utils/validation.js";
 
-const VALID_PRIORITIES = ["low", "medium", "high", "urgent"];
-const VALID_STATUSES = [
+export const VALID_TASK_PRIORITIES = ["low", "medium", "high", "urgent"];
+export const VALID_TASK_STATUSES = [
   "todo",
   "in_progress",
   "review",
   "completed",
   "blocked",
 ];
+export const VALID_TASK_SOURCES = ["manual", "meeting", "field"];
+
+/**
+ * Enforce that only a manager or admin can move a task from review to completed.
+ */
+export const assertCanTransitionTaskStatus = (existingTask, nextStatus, profile) => {
+  if (
+    existingTask &&
+    existingTask.status === "review" &&
+    nextStatus === "completed" &&
+    !["admin", "manager"].includes(profile?.role)
+  ) {
+    throw createHttpError(
+      403,
+      "Only a manager or admin can move a task from review to completed"
+    );
+  }
+};
 
 export const addTask = async (taskData) => {
   const {
@@ -35,6 +54,8 @@ export const addTask = async (taskData) => {
     due_date,
     project_id,
     assigned_to,
+    estimated_hours,
+    source,
   } = taskData;
 
   if (typeof title !== "string" || !title.trim()) {
@@ -45,12 +66,28 @@ export const addTask = async (taskData) => {
     throw createHttpError(400, "Creator ID is required");
   }
 
-  if (priority !== undefined && !VALID_PRIORITIES.includes(priority)) {
+  if (priority !== undefined && !VALID_TASK_PRIORITIES.includes(priority)) {
     throw createHttpError(400, "Invalid task priority");
   }
 
-  if (status !== undefined && !VALID_STATUSES.includes(status)) {
+  if (status !== undefined && !VALID_TASK_STATUSES.includes(status)) {
     throw createHttpError(400, "Invalid task status");
+  }
+
+  const effectiveSource = source === undefined ? "manual" : source;
+  if (!VALID_TASK_SOURCES.includes(effectiveSource)) {
+    throw createHttpError(
+      400,
+      "Invalid task source. Use manual, meeting, or field"
+    );
+  }
+
+  let parsedEstimatedHours = null;
+  if (estimated_hours !== undefined && estimated_hours !== null) {
+    parsedEstimatedHours = parseNonNegativeNumber(
+      estimated_hours,
+      "estimated_hours"
+    );
   }
 
   if (project_id !== undefined && project_id !== null) {
@@ -80,6 +117,8 @@ export const addTask = async (taskData) => {
     title: title.trim(),
     start_date: parsedStart,
     due_date: parsedDue,
+    estimated_hours: parsedEstimatedHours,
+    source: effectiveSource,
   });
 };
 
@@ -105,21 +144,41 @@ export const editTask = async (id, taskData, changedBy, existingTask = null) => 
 
   if (
     taskData.priority !== undefined &&
-    !VALID_PRIORITIES.includes(taskData.priority)
+    !VALID_TASK_PRIORITIES.includes(taskData.priority)
   ) {
     throw createHttpError(400, "Invalid task priority");
   }
 
   if (
     taskData.status !== undefined &&
-    !VALID_STATUSES.includes(taskData.status)
+    !VALID_TASK_STATUSES.includes(taskData.status)
   ) {
     throw createHttpError(400, "Invalid task status");
+  }
+
+  if (
+    taskData.source !== undefined &&
+    !VALID_TASK_SOURCES.includes(taskData.source)
+  ) {
+    throw createHttpError(
+      400,
+      "Invalid task source. Use manual, meeting, or field"
+    );
   }
 
   const sanitized = { ...taskData };
   if (typeof sanitized.title === "string") {
     sanitized.title = sanitized.title.trim();
+  }
+
+  if (
+    sanitized.estimated_hours !== undefined &&
+    sanitized.estimated_hours !== null
+  ) {
+    sanitized.estimated_hours = parseNonNegativeNumber(
+      sanitized.estimated_hours,
+      "estimated_hours"
+    );
   }
 
   if (sanitized.start_date !== undefined && sanitized.start_date !== null) {
@@ -160,7 +219,7 @@ export const changeTaskStatus = async (taskId, status, changedBy) => {
   const validTaskId = assertValidUUID(taskId, "task ID");
   const validChangedBy = assertValidUUID(changedBy, "changedBy user ID");
 
-  if (!status || !VALID_STATUSES.includes(status)) {
+  if (!status || !VALID_TASK_STATUSES.includes(status)) {
     throw createHttpError(400, "Invalid task status");
   }
 

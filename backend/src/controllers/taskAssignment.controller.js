@@ -5,6 +5,7 @@ import {
   canManageTask,
   verifyAssigneeEligibility,
 } from "../utils/authorization.js";
+import { notifyTaskAssigned } from "../services/notification.service.js";
 import {
   assertValidUUID,
   validateAllowedFields,
@@ -50,6 +51,8 @@ export const assignTaskController = async (req, res, next) => {
         message: "Task not found",
       });
     }
+
+    await notifyTaskAssigned(task, userId);
 
     res.status(200).json({
       success: true,

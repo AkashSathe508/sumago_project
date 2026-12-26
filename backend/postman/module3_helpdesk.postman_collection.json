@@ -15,7 +15,8 @@
     { "key": "ticketId", "value": "" },
     { "key": "taskId", "value": "" },
     { "key": "subtaskId", "value": "" },
-    { "key": "attachmentId", "value": "" }
+    { "key": "attachmentId", "value": "" },
+    { "key": "notificationId", "value": "" }
   ],
   "item": [
     {
@@ -218,7 +219,7 @@
           }
         },
         {
-          "name": "Update Ticket Status",
+          "name": "Update Ticket Status (Start Work)",
           "request": {
             "method": "PATCH",
             "header": [
@@ -226,6 +227,42 @@
               { "key": "Content-Type", "value": "application/json" }
             ],
             "body": { "mode": "raw", "raw": "{\n  \"status\": \"in_progress\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/status"
+          }
+        },
+        {
+          "name": "Resolve Ticket (Assignee)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"resolved\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/status"
+          }
+        },
+        {
+          "name": "Close Ticket (Raiser / Manager / Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"closed\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/status"
+          }
+        },
+        {
+          "name": "Reopen Ticket (Raiser / Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"open\"\n}" },
             "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/status"
           }
         },
@@ -284,7 +321,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"project_id\": \"{{projectId}}\",\n  \"title\": \"Implement API tests\",\n  \"description\": \"Cover RBAC and validation\",\n  \"priority\": \"high\",\n  \"start_date\": \"2026-12-10\",\n  \"due_date\": \"2026-12-20\"\n}"
+              "raw": "{\n  \"project_id\": \"{{projectId}}\",\n  \"title\": \"Implement API tests\",\n  \"description\": \"Cover RBAC and validation\",\n  \"priority\": \"high\",\n  \"estimated_hours\": 4,\n  \"source\": \"manual\",\n  \"start_date\": \"2026-12-10\",\n  \"due_date\": \"2026-12-20\"\n}"
             },
             "url": "{{baseUrl}}/api/helpdesk/tasks"
           }
@@ -439,6 +476,50 @@
             "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
             "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/comments"
           }
+        },
+        {
+          "name": "Start Task Timer",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"action\": \"start\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/timer"
+          }
+        },
+        {
+          "name": "Stop Task Timer",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"action\": \"stop\"\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/timer"
+          }
+        },
+        {
+          "name": "Log Manual Task Time",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"minutes\": 45\n}" },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/time-logs"
+          }
+        },
+        {
+          "name": "List Task Time Logs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/time-logs"
+          }
         }
       ]
     },
@@ -455,6 +536,21 @@
               "formdata": [{ "key": "file", "type": "file", "src": "" }]
             },
             "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/attachments"
+          }
+        },
+        {
+          "name": "Add Ticket Web Link",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://example.com/runbook\",\n  \"title\": \"Troubleshooting Runbook\"\n}"
+            },
+            "url": "{{baseUrl}}/api/helpdesk/tickets/{{ticketId}}/links"
           }
         },
         {
@@ -475,6 +571,21 @@
               "formdata": [{ "key": "file", "type": "file", "src": "" }]
             },
             "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/attachments"
+          }
+        },
+        {
+          "name": "Add Task Web Link",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{employeeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://example.com/spec\",\n  \"title\": \"Feature Specification\"\n}"
+            },
+            "url": "{{baseUrl}}/api/helpdesk/tasks/{{taskId}}/links"
           }
         },
         {
@@ -544,6 +655,80 @@
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
             "url": "{{baseUrl}}/api/helpdesk/calendar/tasks?startDate=2026-12-31&endDate=2026-12-01"
+          }
+        },
+        {
+          "name": "Download Calendar Deadlines (.ics)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/calendar/tasks.ics"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07. Notifications",
+      "item": [
+        {
+          "name": "List My Notifications",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/notifications"
+          }
+        },
+        {
+          "name": "Mark Notification as Read",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/notifications/{{notificationId}}/read"
+          }
+        },
+        {
+          "name": "Mark All Notifications as Read",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/notifications/read-all"
+          }
+        }
+      ]
+    },
+    {
+      "name": "08. My Work & Reports",
+      "item": [
+        {
+          "name": "Get My Work (IST Buckets)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/my-work"
+          }
+        },
+        {
+          "name": "Get Reports Summary (Manager / Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/reports/summary"
+          }
+        },
+        {
+          "name": "Get Reports Summary as Employee (Expect 403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/reports/summary"
+          }
+        },
+        {
+          "name": "Export Reports (.xlsx)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": "{{baseUrl}}/api/helpdesk/reports/export"
           }
         }
       ]

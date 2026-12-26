@@ -14,6 +14,9 @@ import taskCommentRoutes from "./routes/taskComment.routes.js";
 import attachmentRoutes from "./routes/attachment.routes.js";
 import kanbanRoutes from "./routes/kanban.routes.js";
 import calendarRoutes from "./routes/calendar.routes.js";
+import notificationRoutes from "./routes/notification.routes.js";
+import myWorkRoutes from "./routes/myWork.routes.js";
+import reportRoutes from "./routes/report.routes.js";
 import module4Routes from "./routes/module4.routes.js";
 
 // Middlewares
@@ -77,6 +80,9 @@ app.use("/api/helpdesk/tasks", taskCommentRoutes);
 app.use("/api/helpdesk", attachmentRoutes);
 app.use("/api/helpdesk/projects", kanbanRoutes);
 app.use("/api/helpdesk/calendar", calendarRoutes);
+app.use("/api/helpdesk/notifications", notificationRoutes);
+app.use("/api/helpdesk/my-work", myWorkRoutes);
+app.use("/api/helpdesk/reports", reportRoutes);
 
 // Module 4: Spardha Pariksha
 app.use("/api/exams", module4Routes);

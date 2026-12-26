@@ -1,5 +1,6 @@
 import pool from "../config/db.js";
 import { MODULE_3_ROLES } from "../middleware/role.middleware.js";
+import { hasAssignedSubtask } from "../models/subtask.model.js";
 import { isProjectManager, isProjectMember } from "../services/project.service.js";
 import { assertValidUUID, createHttpError } from "./validation.js";
 
@@ -40,6 +41,53 @@ export const canAccessTask = async (task, profile) => {
 };
 
 /**
+ * Check whether the authenticated profile can view a task (includes subtask assignees).
+ */
+export const canViewTask = async (task, profile) => {
+  if (await canAccessTask(task, profile)) return true;
+
+  if (profile?.role === "employee" && task) {
+    if (task.project_id && !(await isProjectMember(task.project_id, profile.id))) {
+      return false;
+    }
+    return await hasAssignedSubtask(task.id, profile.id);
+  }
+
+  return false;
+};
+
+/**
+ * Determine subtask update permissions for a user.
+ * Returns { allowed, statusOnly } so subtask-only assignees can update status only.
+ */
+export const canUpdateSubtask = async (subtask, parentTask, profile) => {
+  if (!subtask || !parentTask || !profile) {
+    return { allowed: false, statusOnly: false };
+  }
+
+  if (await canAccessTask(parentTask, profile)) {
+    return { allowed: true, statusOnly: false };
+  }
+
+  if (subtask.assigned_to === profile.id) {
+    if (parentTask.project_id) {
+      const hasProjectAccess =
+        profile.role === "employee"
+          ? await isProjectMember(parentTask.project_id, profile.id)
+          : profile.role === "manager"
+          ? await isProjectManager(parentTask.project_id, profile.id)
+          : false;
+      if (!hasProjectAccess) {
+        return { allowed: false, statusOnly: false };
+      }
+    }
+    return { allowed: true, statusOnly: true };
+  }
+
+  return { allowed: false, statusOnly: false };
+};
+
+/**
  * Check whether the authenticated profile can manage (assign/delete/restore) a task.
  */
 export const canManageTask = async (task, profile) => {
@@ -62,6 +110,9 @@ export const canAccessTicket = async (ticket, profile) => {
   if (profile.role === "admin") return true;
 
   if (profile.role === "manager") {
+    if (ticket.raised_by === profile.id || ticket.assigned_to === profile.id) {
+      return true;
+    }
     if (!ticket.project_id) return false;
     return await isProjectManager(ticket.project_id, profile.id);
   }

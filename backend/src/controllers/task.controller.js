@@ -8,13 +8,16 @@ import {
   fetchTaskHistory,
   restoreTaskService,
   fetchTaskForRestore,
+  assertCanTransitionTaskStatus,
 } from "../services/task.service.js";
 import { fetchProjectById, isProjectMember } from "../services/project.service.js";
 import {
   canAccessTask,
   canManageTask,
+  canViewTask,
   verifyAssigneeEligibility,
 } from "../utils/authorization.js";
+import { notifyTaskAssigned } from "../services/notification.service.js";
 import {
   assertValidUUID,
   createHttpError,
@@ -36,6 +39,8 @@ export const createTaskController = async (req, res, next) => {
       "status",
       "start_date",
       "due_date",
+      "estimated_hours",
+      "source",
     ];
     const body = validateAllowedFields(req.body, allowedFields);
 
@@ -100,10 +105,14 @@ export const createTaskController = async (req, res, next) => {
       status: body.status,
       start_date: body.start_date,
       due_date: body.due_date,
+      estimated_hours: body.estimated_hours,
+      source: body.source,
       created_by: userId,
     };
 
     const task = await addTask(taskData);
+
+    await notifyTaskAssigned(task, userId);
 
     res.status(201).json({
       success: true,
@@ -146,7 +155,7 @@ export const getTaskByIdController = async (req, res, next) => {
       });
     }
 
-    const allowed = await canAccessTask(task, req.profile);
+    const allowed = await canViewTask(task, req.profile);
     if (!allowed) {
       return res.status(403).json({
         success: false,
@@ -195,10 +204,16 @@ export const updateTaskController = async (req, res, next) => {
       "status",
       "start_date",
       "due_date",
+      "estimated_hours",
+      "source",
     ];
     const body = validateAllowedFields(req.body, allowedFields, {
       requireNonEmpty: true,
     });
+
+    if (body.status !== undefined) {
+      assertCanTransitionTaskStatus(existingTask, body.status, req.profile);
+    }
 
     if (
       role === "employee" &&
@@ -226,6 +241,13 @@ export const updateTaskController = async (req, res, next) => {
         success: false,
         message: "Task not found",
       });
+    }
+
+    if (
+      task.assigned_to &&
+      task.assigned_to !== existingTask.assigned_to
+    ) {
+      await notifyTaskAssigned(task, userId);
     }
 
     res.status(200).json({
@@ -306,6 +328,8 @@ export const updateTaskStatusController = async (req, res, next) => {
     const body = validateAllowedFields(req.body, ["status"], {
       requireNonEmpty: true,
     });
+
+    assertCanTransitionTaskStatus(existingTask, body.status, req.profile);
 
     const task = await changeTaskStatus(taskId, body.status, userId);
 

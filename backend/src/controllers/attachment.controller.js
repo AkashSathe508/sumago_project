@@ -1,5 +1,6 @@
 import {
   uploadAttachment,
+  addWebLink,
   getAttachments,
   generateAttachmentUrl,
   fetchAttachmentById,
@@ -7,45 +8,51 @@ import {
 import { fetchTaskById } from "../services/task.service.js";
 import { fetchTicketById } from "../services/ticket.service.js";
 import { canAccessTask, canAccessTicket } from "../utils/authorization.js";
-import { assertValidUUID, createHttpError } from "../utils/validation.js";
+import {
+  assertValidUUID,
+  createHttpError,
+  validateAllowedFields,
+} from "../utils/validation.js";
+
+const verifyParentWriteAccess = async (taskId, ticketId, profile) => {
+  if (taskId && ticketId) {
+    throw createHttpError(400, "Provide either task ID or ticket ID");
+  }
+
+  if (!taskId && !ticketId) {
+    throw createHttpError(400, "Task ID or ticket ID is required");
+  }
+
+  let allowed = false;
+  let validTaskId = null;
+  let validTicketId = null;
+
+  if (taskId) {
+    validTaskId = assertValidUUID(taskId, "task ID");
+    const task = await fetchTaskById(validTaskId);
+
+    if (!task) {
+      throw createHttpError(404, "Task not found");
+    }
+
+    allowed = await canAccessTask(task, profile);
+  }
+
+  if (ticketId) {
+    validTicketId = assertValidUUID(ticketId, "ticket ID");
+    const ticket = await fetchTicketById(validTicketId);
+    allowed = await canAccessTicket(ticket, profile);
+  }
+
+  return { allowed, validTaskId, validTicketId };
+};
 
 // Upload attachment
 export const uploadAttachmentController = async (req, res, next) => {
   try {
     const { taskId, ticketId } = req.params;
-
-    if (taskId && ticketId) {
-      throw createHttpError(400, "Provide either task ID or ticket ID");
-    }
-
-    if (!taskId && !ticketId) {
-      throw createHttpError(400, "Task ID or ticket ID is required");
-    }
-
-    let allowed = false;
-    let validTaskId = null;
-    let validTicketId = null;
-
-    if (taskId) {
-      validTaskId = assertValidUUID(taskId, "task ID");
-      const task = await fetchTaskById(validTaskId);
-
-      if (!task) {
-        return res.status(404).json({
-          success: false,
-          message: "Task not found",
-        });
-      }
-
-      allowed = await canAccessTask(task, req.profile);
-    }
-
-    if (ticketId) {
-      validTicketId = assertValidUUID(ticketId, "ticket ID");
-      const ticket = await fetchTicketById(validTicketId);
-
-      allowed = await canAccessTicket(ticket, req.profile);
-    }
+    const { allowed, validTaskId, validTicketId } =
+      await verifyParentWriteAccess(taskId, ticketId, req.profile);
 
     if (!allowed) {
       return res.status(403).json({
@@ -74,41 +81,48 @@ export const uploadAttachmentController = async (req, res, next) => {
   }
 };
 
-// Get attachments for a task or ticket
+// Add web link (http/https only) to a ticket or task
+export const addLinkController = async (req, res, next) => {
+  try {
+    const { taskId, ticketId } = req.params;
+    const { allowed, validTaskId, validTicketId } =
+      await verifyParentWriteAccess(taskId, ticketId, req.profile);
+
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You cannot add links to this resource",
+      });
+    }
+
+    const body = validateAllowedFields(req.body, ["url", "link_url", "title"], {
+      requireNonEmpty: true,
+    });
+
+    const link = await addWebLink({
+      ticket_id: validTicketId,
+      task_id: validTaskId,
+      uploaded_by: req.profile.id,
+      url: body.url ?? body.link_url,
+      title: body.title,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Web link added successfully",
+      data: link,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Get attachments (files + links) for a task or ticket
 export const getAttachmentsController = async (req, res, next) => {
   try {
     const { ticketId, taskId } = req.params;
-
-    if (taskId && ticketId) {
-      throw createHttpError(400, "Provide either task ID or ticket ID");
-    }
-
-    if (!taskId && !ticketId) {
-      throw createHttpError(400, "Task ID or ticket ID is required");
-    }
-
-    let allowed = false;
-    let validTaskId = null;
-    let validTicketId = null;
-
-    if (taskId) {
-      validTaskId = assertValidUUID(taskId, "task ID");
-      const task = await fetchTaskById(validTaskId);
-
-      if (!task) {
-        return res.status(404).json({
-          success: false,
-          message: "Task not found",
-        });
-      }
-
-      allowed = await canAccessTask(task, req.profile);
-    } else if (ticketId) {
-      validTicketId = assertValidUUID(ticketId, "ticket ID");
-      const ticket = await fetchTicketById(validTicketId);
-
-      allowed = await canAccessTicket(ticket, req.profile);
-    }
+    const { allowed, validTaskId, validTicketId } =
+      await verifyParentWriteAccess(taskId, ticketId, req.profile);
 
     if (!allowed) {
       return res.status(403).json({
@@ -174,6 +188,10 @@ export const downloadAttachmentController = async (req, res, next) => {
         success: false,
         message: "You cannot download this attachment",
       });
+    }
+
+    if (attachment.attachment_type === "link" || !attachment.file_path) {
+      throw createHttpError(400, "Web links do not have downloadable storage files");
     }
 
     const signedUrl = await generateAttachmentUrl(attachmentId);

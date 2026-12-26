@@ -108,6 +108,38 @@ export const validateAllowedFields = (
 };
 
 /**
+ * Validate a non-negative finite number.
+ */
+export const parseNonNegativeNumber = (value, label = "value") => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw createHttpError(400, `${label} must be a non-negative number`);
+  }
+  return value;
+};
+
+/**
+ * Validate an HTTP or HTTPS URL string.
+ */
+export const parseHttpUrl = (value, label = "URL") => {
+  if (typeof value !== "string" || !value.trim()) {
+    throw createHttpError(400, `${label} is required`);
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(value.trim());
+  } catch {
+    throw createHttpError(400, `Invalid ${label} format`);
+  }
+
+  if (!["http:", "https:"].includes(parsed.protocol)) {
+    throw createHttpError(400, `${label} must use http or https protocol`);
+  }
+
+  return parsed.toString();
+};
+
+/**
  * Format a Date object or date string as YYYY-MM-DD without UTC timezone shift.
  */
 export const formatDateOnly = (value) => {

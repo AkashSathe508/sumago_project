@@ -5,12 +5,20 @@ import {
   assignTicketToUser,
   changeTicketStatus,
   changeTicketPriority,
+  validateTicketStatusTransition,
+  VALID_TICKET_PRIORITIES,
+  VALID_TICKET_STATUSES,
 } from "../services/ticket.service.js";
-import { fetchProjectById, isProjectManager, isProjectMember } from "../services/project.service.js";
+import {
+  fetchProjectById,
+  isProjectManager,
+  isProjectMember,
+} from "../services/project.service.js";
 import {
   canAccessTicket,
   verifyAssigneeEligibility,
 } from "../utils/authorization.js";
+import { notifyTicketAssigned } from "../services/notification.service.js";
 import {
   assertValidUUID,
   validateAllowedFields,
@@ -40,6 +48,17 @@ export const createTicketController = async (req, res, next) => {
       return res.status(403).json({
         success: false,
         message: "Employees cannot assign tickets",
+      });
+    }
+
+    if (
+      role === "employee" &&
+      Object.prototype.hasOwnProperty.call(body, "due_at") &&
+      body.due_at !== null
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Employees cannot set due_at manually",
       });
     }
 
@@ -74,6 +93,8 @@ export const createTicketController = async (req, res, next) => {
       ...body,
       raised_by: userId,
     });
+
+    await notifyTicketAssigned(ticket, userId);
 
     res.status(201).json({
       success: true,
@@ -164,6 +185,8 @@ export const assignTicketController = async (req, res, next) => {
 
     const ticket = await assignTicketToUser(ticketId, assignedTo, userId);
 
+    await notifyTicketAssigned(ticket, userId);
+
     res.status(200).json({
       success: true,
       message: "Ticket assigned successfully",
@@ -183,16 +206,7 @@ export const updateTicketStatusController = async (req, res, next) => {
     const { status } = body;
     const userId = req.profile.id;
 
-    const validStatuses = [
-      "open",
-      "assigned",
-      "in_progress",
-      "pending",
-      "resolved",
-      "closed",
-    ];
-
-    if (!status || !validStatuses.includes(status)) {
+    if (!status || !VALID_TICKET_STATUSES.includes(status)) {
       return res.status(400).json({
         success: false,
         message: "Invalid ticket status",
@@ -210,7 +224,19 @@ export const updateTicketStatusController = async (req, res, next) => {
       });
     }
 
-    const ticket = await changeTicketStatus(ticketId, status, userId);
+    const isProjManager =
+      req.profile.role === "manager" && existingTicket.project_id
+        ? await isProjectManager(existingTicket.project_id, userId)
+        : false;
+
+    const { remarks } = validateTicketStatusTransition(
+      existingTicket,
+      status,
+      req.profile,
+      isProjManager
+    );
+
+    const ticket = await changeTicketStatus(ticketId, status, userId, remarks);
 
     res.status(200).json({
       success: true,
@@ -240,9 +266,7 @@ export const updateTicketPriorityController = async (req, res, next) => {
     });
     const { priority } = body;
 
-    const validPriorities = ["low", "medium", "high", "urgent"];
-
-    if (!priority || !validPriorities.includes(priority)) {
+    if (!priority || !VALID_TICKET_PRIORITIES.includes(priority)) {
       return res.status(400).json({
         success: false,
         message: "Invalid priority. Use low, medium, high, or urgent",

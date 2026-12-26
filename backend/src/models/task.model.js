@@ -14,6 +14,8 @@ export const createTask = async (taskData) => {
     status,
     start_date,
     due_date,
+    estimated_hours,
+    source,
   } = taskData;
 
   const client = await pool.connect();
@@ -31,13 +33,16 @@ export const createTask = async (taskData) => {
         priority,
         status,
         start_date,
-        due_date
+        due_date,
+        estimated_hours,
+        source
       )
       VALUES (
         $1::UUID, $2, $3, $4::UUID, $5::UUID,
         COALESCE($6, 'medium'),
         COALESCE($7, 'todo'),
-        $8, $9
+        $8, $9, $10,
+        COALESCE($11, 'manual')
       )
       RETURNING *;
     `;
@@ -52,6 +57,8 @@ export const createTask = async (taskData) => {
       status || null,
       start_date || null,
       due_date || null,
+      estimated_hours ?? null,
+      source || null,
     ];
 
     const result = await client.query(query, values);
@@ -101,7 +108,15 @@ export const getAllTasks = async (userId, role) => {
         OR ($2 = 'manager' AND t.project_id IS NOT NULL AND p.manager_id = $1::UUID)
         OR (
           $2 = 'employee'
-          AND t.assigned_to = $1::UUID
+          AND (
+            t.assigned_to = $1::UUID
+            OR EXISTS (
+              SELECT 1
+              FROM public.subtasks s
+              WHERE s.task_id = t.id
+                AND s.assigned_to = $1::UUID
+            )
+          )
           AND (
             t.project_id IS NULL
             OR EXISTS (
@@ -123,7 +138,14 @@ export const getAllTasks = async (userId, role) => {
 // Get active task by ID (excluding tasks belonging to soft-deleted projects)
 export const getTaskById = async (id) => {
   const query = `
-    SELECT t.*
+    SELECT
+      t.*,
+      COALESCE((
+        SELECT ROUND((SUM(tl.minutes) / 60.0)::NUMERIC, 2)
+        FROM public.time_logs tl
+        WHERE tl.task_id = t.id
+          AND tl.end_time IS NOT NULL
+      ), 0)::DOUBLE PRECISION AS actual_hours
     FROM public.tasks t
     LEFT JOIN public.projects p
       ON t.project_id = p.id
@@ -146,6 +168,8 @@ export const updateTask = async (id, taskData, changedBy) => {
     status,
     start_date,
     due_date,
+    estimated_hours,
+    source,
   } = taskData;
 
   const client = await pool.connect();
@@ -181,6 +205,8 @@ export const updateTask = async (id, taskData, changedBy) => {
         status = COALESCE($6, status),
         start_date = COALESCE($7::DATE, start_date),
         due_date = COALESCE($8::DATE, due_date),
+        estimated_hours = COALESCE($9::NUMERIC, estimated_hours),
+        source = COALESCE($10, source),
         completed_at = CASE
           WHEN $6 = 'completed'
             THEN COALESCE(completed_at, NOW())
@@ -202,6 +228,8 @@ export const updateTask = async (id, taskData, changedBy) => {
       status ?? null,
       start_date ?? null,
       due_date ?? null,
+      estimated_hours ?? null,
+      source ?? null,
     ]);
 
     const updatedTask = result.rows[0];

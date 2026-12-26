@@ -1,6 +1,7 @@
 import {
   addSubtask,
   fetchSubtasksByTaskId,
+  fetchAssignedSubtasksByTaskId,
   editSubtask,
   removeSubtask,
   fetchSubtaskById,
@@ -10,6 +11,8 @@ import { fetchProjectById } from "../services/project.service.js";
 import {
   canAccessTask,
   canManageTask,
+  canUpdateSubtask,
+  canViewTask,
   verifyAssigneeEligibility,
 } from "../utils/authorization.js";
 import {
@@ -94,15 +97,19 @@ export const getSubtasksController = async (req, res, next) => {
       });
     }
 
-    const allowed = await canAccessTask(task, req.profile);
-    if (!allowed) {
+    const hasParentAccess = await canAccessTask(task, req.profile);
+    const hasViewAccess = hasParentAccess || (await canViewTask(task, req.profile));
+
+    if (!hasViewAccess) {
       return res.status(403).json({
         success: false,
         message: "You cannot view subtasks for this task",
       });
     }
 
-    const subtasks = await fetchSubtasksByTaskId(taskId);
+    const subtasks = hasParentAccess
+      ? await fetchSubtasksByTaskId(taskId)
+      : await fetchAssignedSubtasksByTaskId(taskId, req.profile.id);
 
     res.status(200).json({
       success: true,
@@ -136,7 +143,11 @@ export const updateSubtaskController = async (req, res, next) => {
       });
     }
 
-    const allowed = await canAccessTask(parentTask, req.profile);
+    const { allowed, statusOnly } = await canUpdateSubtask(
+      subtask,
+      parentTask,
+      req.profile
+    );
     if (!allowed) {
       return res.status(403).json({
         success: false,
@@ -154,6 +165,16 @@ export const updateSubtaskController = async (req, res, next) => {
     const body = validateAllowedFields(req.body, allowedFields, {
       requireNonEmpty: true,
     });
+
+    if (statusOnly) {
+      const bodyKeys = Object.keys(body);
+      if (bodyKeys.length !== 1 || bodyKeys[0] !== "status") {
+        return res.status(403).json({
+          success: false,
+          message: "Subtask assignees can only update the status of their own subtask",
+        });
+      }
+    }
 
     if (
       role === "employee" &&

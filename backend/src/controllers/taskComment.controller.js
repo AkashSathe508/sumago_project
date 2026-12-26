@@ -3,6 +3,7 @@ import {
   fetchTaskComments,
 } from "../services/taskComment.service.js";
 import { fetchTaskById } from "../services/task.service.js";
+import { notifyTaskCommentAndMentions } from "../services/notification.service.js";
 import { canAccessTask } from "../utils/authorization.js";
 import {
   assertValidUUID,
@@ -38,6 +39,8 @@ export const createTaskCommentController = async (req, res, next) => {
       task_id: taskId,
       user_id: req.profile.id,
     });
+
+    await notifyTaskCommentAndMentions(task, comment.comment, req.profile);
 
     res.status(201).json({
       success: true,

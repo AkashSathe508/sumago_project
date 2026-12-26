@@ -3,7 +3,10 @@ import {
   updateKanbanTaskStatus,
 } from "../services/kanban.service.js";
 import { fetchProjectById } from "../services/project.service.js";
-import { fetchTaskById } from "../services/task.service.js";
+import {
+  assertCanTransitionTaskStatus,
+  fetchTaskById,
+} from "../services/task.service.js";
 import { canAccessProject, canAccessTask } from "../utils/authorization.js";
 import {
   assertValidUUID,
@@ -64,6 +67,8 @@ export const moveKanbanTaskController = async (req, res, next) => {
         message: "You are not authorized to move this task",
       });
     }
+
+    assertCanTransitionTaskStatus(task, body.status, req.profile);
 
     const updatedTask = await updateKanbanTaskStatus(
       taskId,

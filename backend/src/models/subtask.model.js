@@ -123,3 +123,34 @@ export const getSubtaskById = async (id) => {
   const result = await pool.query(query, [id]);
   return result.rows[0];
 };
+
+// Get subtasks assigned to a specific user under a task
+export const getAssignedSubtasksByTaskId = async (taskId, userId) => {
+  const query = `
+    SELECT
+      s.*,
+      p.full_name AS assigned_to_name
+    FROM public.subtasks s
+    LEFT JOIN public.profiles p ON s.assigned_to = p.id
+    WHERE s.task_id = $1::UUID
+      AND s.assigned_to = $2::UUID
+    ORDER BY s.created_at DESC;
+  `;
+
+  const result = await pool.query(query, [taskId, userId]);
+  return result.rows;
+};
+
+// Check whether a user is assigned to any subtask of a task
+export const hasAssignedSubtask = async (taskId, userId) => {
+  const query = `
+    SELECT 1
+    FROM public.subtasks
+    WHERE task_id = $1::UUID
+      AND assigned_to = $2::UUID
+    LIMIT 1;
+  `;
+
+  const result = await pool.query(query, [taskId, userId]);
+  return result.rows.length > 0;
+};

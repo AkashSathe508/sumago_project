@@ -3,6 +3,7 @@ import {
   fetchTicketComments,
 } from "../services/ticketComment.service.js";
 import { fetchTicketById } from "../services/ticket.service.js";
+import { notifyTicketCommentAndMentions } from "../services/notification.service.js";
 import { canAccessTicket } from "../utils/authorization.js";
 import {
   assertValidUUID,
@@ -32,6 +33,8 @@ export const createTicketCommentController = async (req, res, next) => {
       req.profile.id,
       body.comment
     );
+
+    await notifyTicketCommentAndMentions(ticket, comment.comment, req.profile);
 
     res.status(201).json({
       success: true,

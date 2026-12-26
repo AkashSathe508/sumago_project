@@ -5,12 +5,26 @@ export const getAllProjects = async (userId, role) => {
   const query = `
     SELECT DISTINCT
       p.*,
-      manager.full_name AS manager_name
+      manager.full_name AS manager_name,
+      COALESCE(task_stats.progress_percent, 0)::INT AS progress_percent
     FROM public.projects p
     LEFT JOIN public.profiles manager
       ON p.manager_id = manager.id
     LEFT JOIN public.project_members pm
       ON p.id = pm.project_id
+    LEFT JOIN (
+      SELECT
+        project_id,
+        ROUND(
+          (COUNT(*) FILTER (WHERE status = 'completed')::NUMERIC * 100.0)
+          / NULLIF(COUNT(*), 0)
+        )::INT AS progress_percent
+      FROM public.tasks
+      WHERE is_deleted = FALSE
+        AND project_id IS NOT NULL
+      GROUP BY project_id
+    ) task_stats
+      ON task_stats.project_id = p.id
     WHERE
       p.is_deleted = FALSE
       AND (
@@ -67,10 +81,25 @@ export const createProject = async (projectData) => {
 
 export const getProjectById = async (id) => {
   const query = `
-    SELECT *
-    FROM public.projects
-    WHERE id = $1::UUID
-      AND is_deleted = FALSE;
+    SELECT
+      p.*,
+      COALESCE(task_stats.progress_percent, 0)::INT AS progress_percent
+    FROM public.projects p
+    LEFT JOIN (
+      SELECT
+        project_id,
+        ROUND(
+          (COUNT(*) FILTER (WHERE status = 'completed')::NUMERIC * 100.0)
+          / NULLIF(COUNT(*), 0)
+        )::INT AS progress_percent
+      FROM public.tasks
+      WHERE is_deleted = FALSE
+        AND project_id IS NOT NULL
+      GROUP BY project_id
+    ) task_stats
+      ON task_stats.project_id = p.id
+    WHERE p.id = $1::UUID
+      AND p.is_deleted = FALSE;
   `;
 
   const result = await pool.query(query, [id]);

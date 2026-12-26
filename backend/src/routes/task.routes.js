@@ -14,6 +14,11 @@ import {
 
 import { assignTaskController } from "../controllers/taskAssignment.controller.js";
 import { moveKanbanTaskController } from "../controllers/kanban.controller.js";
+import {
+  taskTimerController,
+  createManualTimeLogController,
+  getTaskTimeLogsController,
+} from "../controllers/timeLog.controller.js";
 
 import { authorizeRoles } from "../middleware/role.middleware.js";
 
@@ -53,5 +58,11 @@ router.patch(
   authorizeRoles("admin", "manager"),
   restoreTaskController
 );
+
+router.post("/:id/timer", taskTimerController);
+
+router.post("/:taskId/time-logs", createManualTimeLogController);
+
+router.get("/:taskId/time-logs", getTaskTimeLogsController);
 
 export default router;

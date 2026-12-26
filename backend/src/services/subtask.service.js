@@ -1,6 +1,7 @@
 import {
   createSubtask,
   getSubtasksByTaskId,
+  getAssignedSubtasksByTaskId,
   updateSubtask,
   deleteSubtask,
   getSubtaskById,
@@ -46,6 +47,12 @@ export const addSubtask = async (data) => {
 export const fetchSubtasksByTaskId = async (taskId) => {
   const validTaskId = assertValidUUID(taskId, "task ID");
   return await getSubtasksByTaskId(validTaskId);
+};
+
+export const fetchAssignedSubtasksByTaskId = async (taskId, userId) => {
+  const validTaskId = assertValidUUID(taskId, "task ID");
+  const validUserId = assertValidUUID(userId, "user ID");
+  return await getAssignedSubtasksByTaskId(validTaskId, validUserId);
 };
 
 export const editSubtask = async (id, data) => {
