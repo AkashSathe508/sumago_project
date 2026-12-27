@@ -1,0 +1,33 @@
+# Mockups
+sumago-module1-mockups/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+
+# Android / Gradle
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/*.iml
+android/captures/
+android/.cxx/
+*.apk
+*.aab
+
+# OS / Editor / Logs
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Local context & docs
+AGENT_CONTEXT.md
+*.docx
