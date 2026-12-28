@@ -9,5 +9,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: false,
     setupFiles: ['./src/test/setupTests.js'],
+    env: {
+      VITE_DEV_AUTH_BYPASS: 'false',
+    },
   },
 });

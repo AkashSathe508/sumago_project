@@ -1,3 +1,4 @@
+import { BarChart3 } from 'lucide-react';
 import {
   BarElement,
   CategoryScale,
@@ -10,7 +11,44 @@ import { ChartCard } from '../../../common/ChartCard';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
 
-export function TaskOverviewChart({ data }) {
+export function TaskOverviewChart({ data = null }) {
+  const hasSeries =
+    Boolean(data) &&
+    Array.isArray(data.labels) &&
+    data.labels.length > 0 &&
+    Array.isArray(data.assigned) &&
+    Array.isArray(data.completed);
+
+  const legendSlot = (
+    <div className="flex items-center gap-5 text-[12.5px] font-medium text-[#334155]">
+      <span className="inline-flex items-center gap-1.5">
+        <span className="h-3 w-3 rounded-[2px] bg-[#8BAAC9]" />
+        Assigned
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="h-3 w-3 rounded-[2px] bg-[#9872B4]" />
+        Completed
+      </span>
+    </div>
+  );
+
+  if (!hasSeries) {
+    return (
+      <ChartCard title="Task Overview" headerRight={legendSlot} className="h-full">
+        <div className="flex h-[180px] flex-col items-center justify-center rounded-lg border border-dashed border-[#E2E5E9] bg-[#F8F9FB] px-4 text-center">
+          <BarChart3 className="h-6 w-6 text-[#94A3B8]" aria-hidden="true" />
+          <p className="mt-2 text-xs font-semibold text-[#17212B]">
+            Historical Task Overview Unavailable
+          </p>
+          <p className="mt-1 max-w-sm text-[11px] text-[#64748B]">
+            The backend does not currently expose weekday Assigned vs. Completed
+            time-series data. Chart values are withheld rather than fabricated.
+          </p>
+        </div>
+      </ChartCard>
+    );
+  }
+
   const chartData = {
     labels: data.labels,
     datasets: [
@@ -55,7 +93,7 @@ export function TaskOverviewChart({ data }) {
       },
       y: {
         min: 0,
-        max: 20,
+        suggestedMax: 20,
         ticks: {
           stepSize: 5,
           color: '#64748B',
@@ -69,19 +107,6 @@ export function TaskOverviewChart({ data }) {
       },
     },
   };
-
-  const legendSlot = (
-    <div className="flex items-center gap-5 text-[12.5px] font-medium text-[#334155]">
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-3 w-3 rounded-[2px] bg-[#8BAAC9]" />
-        Assigned
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-3 w-3 rounded-[2px] bg-[#9872B4]" />
-        Completed
-      </span>
-    </div>
-  );
 
   return (
     <ChartCard title="Task Overview" headerRight={legendSlot} className="h-full">

@@ -5,6 +5,7 @@ import { Tabs } from '../../../common/Tabs';
 import { DataTable } from '../../../common/DataTable';
 import { PriorityBadge } from '../../../common/PriorityBadge';
 import { StatusBadge } from '../../../common/StatusBadge';
+import { formatDateShort } from '../utils/dateAndSla';
 
 export function DashboardActivityTable({ tickets = [], tasks = [] }) {
   const [activeTab, setActiveTab] = useState('recent-tickets');
@@ -26,16 +27,18 @@ export function DashboardActivityTable({ tickets = [], tasks = [] }) {
       key: 'ticket_code',
       header: 'Ticket ID',
       cellClassName: 'font-medium text-[#17212B]',
+      render: (row) => row.ticket_code || row.id?.slice(0, 8),
     },
     {
       key: 'title',
       header: 'Subject',
-      cellClassName: 'text-[#1E293B]',
+      cellClassName: 'text-[#1E293B] max-w-[260px] truncate',
     },
     {
       key: 'raised_by_name',
       header: 'Raised By',
       cellClassName: 'text-[#334155]',
+      render: (row) => row.raised_by_name || '—',
     },
     {
       key: 'priority',
@@ -57,7 +60,7 @@ export function DashboardActivityTable({ tickets = [], tasks = [] }) {
           to={`/helpdesk/tickets/${row.id}`}
           className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#3B82B0] hover:text-[#256085]"
         >
-          <ChevronRight className="h-3.5 w-3.5" />
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           <span>View</span>
         </Link>
       ),
@@ -75,17 +78,19 @@ export function DashboardActivityTable({ tickets = [], tasks = [] }) {
     {
       key: 'title',
       header: 'Task',
-      cellClassName: 'font-medium text-[#17212B]',
+      cellClassName: 'font-medium text-[#17212B] max-w-[240px] truncate',
     },
     {
       key: 'project_name',
       header: 'Project',
       cellClassName: 'text-[#334155]',
+      render: (row) => row.project_name || 'No Project',
     },
     {
       key: 'due_date',
-      header: 'Due Date',
+      header: 'Deadline',
       cellClassName: 'text-[#475569] tabular-nums',
+      render: (row) => formatDateShort(row.due_date),
     },
     {
       key: 'priority',
@@ -107,7 +112,7 @@ export function DashboardActivityTable({ tickets = [], tasks = [] }) {
           to={`/helpdesk/tasks/${row.id}`}
           className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#3B82B0] hover:text-[#256085]"
         >
-          <ChevronRight className="h-3.5 w-3.5" />
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           <span>View</span>
         </Link>
       ),
@@ -129,7 +134,7 @@ export function DashboardActivityTable({ tickets = [], tasks = [] }) {
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#3B82B0] hover:text-[#256085]"
           >
             <span>View All</span>
-            <ArrowRight className="h-3.5 w-3.5" />
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         }
       />
@@ -138,13 +143,13 @@ export function DashboardActivityTable({ tickets = [], tasks = [] }) {
         <DataTable
           columns={ticketColumns}
           data={tickets}
-          emptyMessage="No recent tickets found."
+          emptyMessage="No authorized tickets found."
         />
       ) : (
         <DataTable
           columns={taskColumns}
           data={tasks}
-          emptyMessage="No assigned tasks found."
+          emptyMessage="No tasks currently assigned to you."
         />
       )}
     </section>

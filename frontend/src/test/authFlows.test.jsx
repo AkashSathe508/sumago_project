@@ -38,6 +38,14 @@ vi.mock('../lib/profileProvider', () => ({
   resolveCurrentUserProfile: mocks.resolveCurrentUserProfile,
 }));
 
+vi.mock('../modules/helpdesk/services/notificationsService', () => ({
+  notificationsService: {
+    getNotifications: vi.fn().mockResolvedValue({ data: [], unread_count: 0 }),
+    markAsRead: vi.fn().mockResolvedValue({ data: {} }),
+    markAllAsRead: vi.fn().mockResolvedValue({ data: {} }),
+  },
+}));
+
 vi.mock('../lib/env', () => ({
   AUTH_INTEGRATION_FLAGS: {
     hasVerifiedBackendProfileEndpoint: false,

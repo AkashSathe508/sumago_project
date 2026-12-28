@@ -3,18 +3,32 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 import { resolveCurrentUserProfile } from '../lib/profileProvider';
 import { configureApiAuthHandlers } from '../lib/apiClient';
+import {
+  SIMULATED_DEV_ADMIN_PROFILE,
+  SIMULATED_DEV_ADMIN_USER,
+  isDevAuthBypassEnabled,
+} from '../lib/devAuthBypass';
 import { getRoleCapabilities, getRoleLabel } from '../lib/rbac';
 import { AUTH_STATUS, AuthContext } from './useAuth';
 
 export function AuthProvider({ children }) {
+  const devAuthBypass = import.meta.env.DEV && isDevAuthBypassEnabled();
   const queryClient = useQueryClient();
 
-  const [session, setSession] = useState(null);
-  const [profile, setProfile] = useState(null);
+  const [session, setSession] = useState(() =>
+    devAuthBypass
+      ? { user: SIMULATED_DEV_ADMIN_USER, isSimulatedDevSession: true }
+      : null
+  );
+  const [profile, setProfile] = useState(() =>
+    devAuthBypass ? SIMULATED_DEV_ADMIN_PROFILE : null
+  );
   const [authStatus, setAuthStatus] = useState(() =>
-    isSupabaseConfigured
-      ? AUTH_STATUS.INITIALIZING
-      : AUTH_STATUS.UNAUTHENTICATED
+    devAuthBypass
+      ? AUTH_STATUS.AUTHORIZED
+      : isSupabaseConfigured
+        ? AUTH_STATUS.INITIALIZING
+        : AUTH_STATUS.UNAUTHENTICATED
   );
   const [authError, setAuthError] = useState(null);
   const [profileError, setProfileError] = useState(null);
@@ -73,6 +87,11 @@ export function AuthProvider({ children }) {
   );
 
   const signOut = useCallback(async () => {
+    if (devAuthBypass) {
+      clearCachedUserState();
+      return;
+    }
+
     requestSeqRef.current += 1;
     setIsRecoverySession(false);
     setSession(null);
@@ -86,9 +105,13 @@ export function AuthProvider({ children }) {
     if (supabase) {
       await supabase.auth.signOut().catch(() => {});
     }
-  }, [clearCachedUserState]);
+  }, [clearCachedUserState, devAuthBypass]);
 
   useEffect(() => {
+    if (devAuthBypass) {
+      configureApiAuthHandlers({});
+      return undefined;
+    }
     configureApiAuthHandlers({
       onSessionInvalidated: async () => {
         await signOut();
@@ -97,10 +120,10 @@ export function AuthProvider({ children }) {
     return () => {
       configureApiAuthHandlers({});
     };
-  }, [signOut]);
+  }, [signOut, devAuthBypass]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) {
+    if (devAuthBypass || !isSupabaseConfigured || !supabase) {
       return undefined;
     }
 
@@ -139,18 +162,19 @@ export function AuthProvider({ children }) {
       isMounted = false;
       subscription?.unsubscribe();
     };
-  }, [hydrateSessionAndProfile]);
+  }, [hydrateSessionAndProfile, devAuthBypass]);
 
   const retryProfileResolution = useCallback(async () => {
-    if (!session?.user) return;
+    if (devAuthBypass || !session?.user) return;
     await hydrateSessionAndProfile(session);
-  }, [hydrateSessionAndProfile, session]);
+  }, [hydrateSessionAndProfile, session, devAuthBypass]);
 
   const value = useMemo(() => {
-    const isAuthenticated = Boolean(session?.access_token);
+    const isAuthenticated = devAuthBypass || Boolean(session?.access_token);
     const isLoading =
-      authStatus === AUTH_STATUS.INITIALIZING ||
-      authStatus === AUTH_STATUS.LOADING_PROFILE;
+      !devAuthBypass &&
+      (authStatus === AUTH_STATUS.INITIALIZING ||
+        authStatus === AUTH_STATUS.LOADING_PROFILE);
     const effectiveRole =
       authStatus === AUTH_STATUS.AUTHORIZED ? profile?.role ?? null : null;
 
@@ -158,6 +182,7 @@ export function AuthProvider({ children }) {
 
     return {
       authStatus,
+      isDevAuthBypass: devAuthBypass,
       isSupabaseConfigured,
       isAuthenticated,
       isAuthorized: authStatus === AUTH_STATUS.AUTHORIZED,
@@ -199,6 +224,7 @@ export function AuthProvider({ children }) {
       clearCachedUserState,
     };
   }, [
+    devAuthBypass,
     authStatus,
     session,
     profile,

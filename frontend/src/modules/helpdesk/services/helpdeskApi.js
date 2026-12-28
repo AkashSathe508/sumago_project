@@ -1,67 +1,65 @@
 import {
-  apiDelete,
   apiDownload,
   apiGet,
   apiPatch,
   apiPost,
-  apiPut,
   apiUpload,
 } from '../../../lib/apiClient';
+import { myWorkService } from './myWorkService';
+import { notificationsService } from './notificationsService';
+import { ticketsService } from './ticketsService';
+import { projectsService } from './projectsService';
+import { subtasksService, tasksService } from './tasksService';
 
 /**
- * Verified Module 3 Backend API Adapters (/api/helpdesk/*)
- * Every endpoint below maps 1:1 to backend/src/routes/*.js.
+ * Unified Module 3 Backend API Adapters (/api/helpdesk/*)
+ * Every endpoint maps 1:1 to backend/src/routes/*.js.
  */
 export const helpdeskApi = {
   // Auth check
   checkAuth: () => apiGet('/api/helpdesk/auth-check'),
 
   // Projects & Members
-  getProjects: () => apiGet('/api/helpdesk/projects'),
-  getProjectById: (id) => apiGet(`/api/helpdesk/projects/${id}`),
-  createProject: (payload) => apiPost('/api/helpdesk/projects', payload),
-  updateProject: (id, payload) => apiPut(`/api/helpdesk/projects/${id}`, payload),
-  deleteProject: (id) => apiDelete(`/api/helpdesk/projects/${id}`),
-  getProjectMembers: (id) => apiGet(`/api/helpdesk/projects/${id}/members`),
-  addProjectMember: (id, userId) =>
-    apiPost(`/api/helpdesk/projects/${id}/members`, { userId }),
+  getProjects: (opts) => projectsService.listProjects(opts),
+  getProjectById: (id, opts) => projectsService.getProjectById(id, opts),
+  createProject: (payload) => projectsService.createProject(payload),
+  updateProject: (id, payload) => projectsService.updateProject(id, payload),
+  deleteProject: (id) => projectsService.deleteProject(id),
+  getProjectMembers: (id, opts) => projectsService.getProjectMembers(id, opts),
+  addProjectMember: (id, userId) => projectsService.addProjectMember(id, userId),
   removeProjectMember: (id, userId) =>
-    apiDelete(`/api/helpdesk/projects/${id}/members/${userId}`),
+    projectsService.removeProjectMember(id, userId),
 
   // Tickets
-  getTickets: () => apiGet('/api/helpdesk/tickets'),
-  getTicketById: (id) => apiGet(`/api/helpdesk/tickets/${id}`),
-  createTicket: (payload) => apiPost('/api/helpdesk/tickets', payload),
-  assignTicket: (id, assigned_to) =>
-    apiPatch(`/api/helpdesk/tickets/${id}/assign`, { assigned_to }),
+  getTickets: (opts) => ticketsService.listTickets(opts),
+  getTicketById: (id, opts) => ticketsService.getTicketById(id, opts),
+  createTicket: (payload) => ticketsService.createTicket(payload),
+  assignTicket: (id, assigned_to) => ticketsService.assignTicket(id, assigned_to),
   updateTicketStatus: (id, status) =>
-    apiPatch(`/api/helpdesk/tickets/${id}/status`, { status }),
+    ticketsService.updateTicketStatus(id, status),
   updateTicketPriority: (id, priority) =>
-    apiPatch(`/api/helpdesk/tickets/${id}/priority`, { priority }),
+    ticketsService.updateTicketPriority(id, priority),
   getTicketComments: (id) => apiGet(`/api/helpdesk/tickets/${id}/comments`),
   addTicketComment: (id, comment) =>
     apiPost(`/api/helpdesk/tickets/${id}/comments`, { comment }),
-  getTicketHistory: (id) => apiGet(`/api/helpdesk/tickets/${id}/history`),
+  getTicketHistory: (id, opts) => ticketsService.getTicketHistory(id, opts),
 
-  // Tasks, Subtasks, Time Logs & Comments
-  getTasks: () => apiGet('/api/helpdesk/tasks'),
-  getTaskById: (id) => apiGet(`/api/helpdesk/tasks/${id}`),
-  createTask: (payload) => apiPost('/api/helpdesk/tasks', payload),
-  updateTask: (id, payload) => apiPatch(`/api/helpdesk/tasks/${id}`, payload),
-  assignTask: (id, assigned_to) =>
-    apiPatch(`/api/helpdesk/tasks/${id}/assign`, { assigned_to }),
-  updateTaskStatus: (id, status) =>
-    apiPatch(`/api/helpdesk/tasks/${id}/status`, { status }),
+  // Tasks, Subtasks, Time Logs & Comments (Phase 4 endpoints preserved for later wiring)
+  getTasks: (opts) => tasksService.listTasks(opts),
+  getTaskById: (id, opts) => tasksService.getTaskById(id, opts),
+  createTask: (payload) => tasksService.createTask(payload),
+  updateTask: (id, payload) => tasksService.updateTask(id, payload),
+  assignTask: (id, assigned_to) => tasksService.assignTask(id, assigned_to),
+  updateTaskStatus: (id, status) => tasksService.updateTaskStatus(id, status),
   moveTask: (id, status) => apiPatch(`/api/helpdesk/tasks/${id}/move`, { status }),
-  deleteTask: (id) => apiDelete(`/api/helpdesk/tasks/${id}`),
-  restoreTask: (id) => apiPatch(`/api/helpdesk/tasks/${id}/restore`),
-  getTaskHistory: (id) => apiGet(`/api/helpdesk/tasks/${id}/history`),
-  getSubtasks: (taskId) => apiGet(`/api/helpdesk/tasks/${taskId}/subtasks`),
+  deleteTask: (id) => tasksService.deleteTask(id),
+  restoreTask: (id) => tasksService.restoreTask(id),
+  getTaskHistory: (id, opts) => tasksService.getTaskHistory(id, opts),
+  getSubtasks: (taskId, opts) => subtasksService.listSubtasks(taskId, opts),
   createSubtask: (taskId, payload) =>
-    apiPost(`/api/helpdesk/tasks/${taskId}/subtasks`, payload),
-  updateSubtask: (id, payload) =>
-    apiPatch(`/api/helpdesk/tasks/subtasks/${id}`, payload),
-  deleteSubtask: (id) => apiDelete(`/api/helpdesk/tasks/subtasks/${id}`),
+    subtasksService.createSubtask(taskId, payload),
+  updateSubtask: (id, payload) => subtasksService.updateSubtask(id, payload),
+  deleteSubtask: (id) => subtasksService.deleteSubtask(id),
   getTaskComments: (taskId) => apiGet(`/api/helpdesk/tasks/${taskId}/comments`),
   addTaskComment: (taskId, comment) =>
     apiPost(`/api/helpdesk/tasks/${taskId}/comments`, { comment }),
@@ -71,7 +69,7 @@ export const helpdeskApi = {
     apiPost(`/api/helpdesk/tasks/${taskId}/time-logs`, payload),
   getTaskTimeLogs: (taskId) => apiGet(`/api/helpdesk/tasks/${taskId}/time-logs`),
 
-  // Attachments & Links
+  // Attachments & Links (Phase 4)
   getTicketAttachments: (ticketId) =>
     apiGet(`/api/helpdesk/tickets/${ticketId}/attachments`),
   uploadTicketAttachment: (ticketId, formData) =>
@@ -96,13 +94,11 @@ export const helpdeskApi = {
     apiDownload('/api/helpdesk/calendar/tasks.ics', 'helpdesk-deadlines.ics', {
       params,
     }),
-  getMyWork: () => apiGet('/api/helpdesk/my-work'),
-  getNotifications: (params = {}) =>
-    apiGet('/api/helpdesk/notifications', { params }),
-  markNotificationRead: (id) =>
-    apiPatch(`/api/helpdesk/notifications/${id}/read`),
-  markAllNotificationsRead: () =>
-    apiPatch('/api/helpdesk/notifications/read-all'),
+  getMyWork: (opts) => myWorkService.getMyWork(opts),
+  getNotifications: (params = {}, opts) =>
+    notificationsService.getNotifications(params, opts),
+  markNotificationRead: (id) => notificationsService.markAsRead(id),
+  markAllNotificationsRead: () => notificationsService.markAllAsRead(),
   getReportSummary: (projectId) =>
     apiGet('/api/helpdesk/reports/summary', {
       params: projectId ? { projectId } : undefined,

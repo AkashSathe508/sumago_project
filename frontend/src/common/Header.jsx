@@ -13,21 +13,12 @@ import { useAuth } from '../context/useAuth';
 import { MODULE_3_ROLES } from '../lib/rbac';
 import { Avatar } from './Avatar';
 import { HELPDESK_ROUTES_MENU } from '../modules/helpdesk/constants/helpdeskNavigation';
-
-const PREVIEW_NOTIFICATIONS = [
-  {
-    id: 'preview-notif-1',
-    title: 'TKT-1024 assigned to you',
-    detail: 'Login issue on mobile app • High priority',
-    unread: true,
-  },
-  {
-    id: 'preview-notif-2',
-    title: 'Task due tomorrow',
-    detail: 'Verify attendance sync payload',
-    unread: true,
-  },
-];
+import {
+  useMarkAllNotificationsReadMutation,
+  useMarkNotificationReadMutation,
+  useNotificationsQuery,
+} from '../modules/helpdesk/hooks/useHelpdeskQueries';
+import { formatRelativeTime } from '../modules/helpdesk/utils/dateAndSla';
 
 export function Header({
   moduleBadge = 'Module 3',
@@ -35,20 +26,34 @@ export function Header({
   subtitle = 'Raise, track and resolve requests and project tasks',
   onOpenSidebar,
 }) {
-  const { displayIdentity, isAuthenticated, hasRole, signOut } = useAuth();
+  const {
+    displayIdentity,
+    isAuthenticated,
+    isAuthorized,
+    isDevAuthBypass,
+    hasRole,
+    signOut,
+  } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
-  const [unreadIds, setUnreadIds] = useState(() =>
-    PREVIEW_NOTIFICATIONS.filter((n) => n.unread).map((n) => n.id)
-  );
 
   const notifRef = useRef(null);
   const profileRef = useRef(null);
   const moduleMenuRef = useRef(null);
+
+  const canUseHelpdeskNotifications = Boolean(
+    isAuthorized && hasRole(MODULE_3_ROLES)
+  );
+  const notificationsQuery = useNotificationsQuery({
+    limit: 20,
+    enabled: canUseHelpdeskNotifications,
+  });
+  const markReadMutation = useMarkNotificationReadMutation();
+  const markAllReadMutation = useMarkAllNotificationsReadMutation();
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -79,7 +84,20 @@ export function Header({
     navigate('/login', { replace: true });
   };
 
-  const unreadCount = unreadIds.length;
+  const notifications = notificationsQuery.data?.notifications || [];
+  const unreadCount = notificationsQuery.data?.unreadCount || 0;
+
+  const handleNotificationClick = async (item) => {
+    if (!item.is_read) {
+      markReadMutation.mutate(item.id);
+    }
+    setNotifOpen(false);
+    if (item.entity_type === 'ticket' && item.entity_id) {
+      navigate(`/helpdesk/tickets/${item.entity_id}`);
+    } else if (item.entity_type === 'task' && item.entity_id) {
+      navigate(`/helpdesk/tasks/${item.entity_id}`);
+    }
+  };
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-4 pb-4">
@@ -143,6 +161,15 @@ export function Header({
                 </div>
               )}
             </div>
+
+            {isDevAuthBypass && (
+              <span
+                title="Temporary local development authentication bypass using isolated mock services"
+                className="inline-flex items-center rounded-full border border-[#FCD34D] bg-[#FEF3C7] px-2.5 py-0.5 text-[10px] font-semibold text-[#92400E]"
+              >
+                Dev Auth Bypass (Mock Data)
+              </span>
+            )}
           </div>
 
           <h1 className="mt-0.5 text-[19px] sm:text-[23px] sm:truncate font-bold tracking-tight text-[#17212B] leading-tight">
@@ -156,12 +183,13 @@ export function Header({
 
       {/* Right: Notification Bell & User Profile Pill */}
       <div className="flex items-center gap-3.5 ml-auto">
-        {/* Notification Bell (live API integration scheduled for Phase 3) */}
+        {/* Live Module 3 Notifications Bell */}
         <div className="relative" ref={notifRef}>
           <button
             type="button"
             onClick={() => setNotifOpen((prev) => !prev)}
             aria-label="Notifications"
+            aria-expanded={notifOpen}
             className="relative flex h-9 w-9 items-center justify-center rounded-full text-[#17212B] hover:bg-white transition-colors cursor-pointer"
           >
             <Bell className="h-[20px] w-[20px]" strokeWidth={1.9} />
@@ -174,46 +202,85 @@ export function Header({
           </button>
 
           {notifOpen && (
-            <div className="absolute right-0 z-30 mt-2 w-72 rounded-[12px] border border-[#E2E5E9] bg-white shadow-lg overflow-hidden">
+            <div className="absolute right-0 z-30 mt-2 w-80 rounded-[12px] border border-[#E2E5E9] bg-white shadow-lg overflow-hidden">
               <div className="flex items-center justify-between border-b border-[#E2E5E9] px-3.5 py-2.5">
-                <span className="text-xs font-bold text-[#17212B]">
-                  Notifications (Phase 3 Pending)
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-[#17212B]">
+                    Notifications
+                  </span>
+                  {unreadCount > 0 && (
+                    <span className="rounded-full bg-[#FBEAEA] px-2 py-0.5 text-[10px] font-semibold text-[#C44B4B]">
+                      {unreadCount} unread
+                    </span>
+                  )}
+                </div>
                 {unreadCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => setUnreadIds([])}
-                    className="text-[11px] font-medium text-[#3B82B0] hover:text-[#256085] cursor-pointer"
+                    disabled={markAllReadMutation.isPending}
+                    onClick={() => markAllReadMutation.mutate()}
+                    className="text-[11px] font-medium text-[#3B82B0] hover:text-[#256085] disabled:opacity-50 cursor-pointer"
                   >
                     Mark all read
                   </button>
                 )}
               </div>
-              <div className="divide-y divide-[#EEF1F4]">
-                {PREVIEW_NOTIFICATIONS.map((item) => {
-                  const isUnread = unreadIds.includes(item.id);
-                  return (
+
+              <div className="max-h-80 overflow-y-auto divide-y divide-[#EEF1F4]">
+                {!canUseHelpdeskNotifications ? (
+                  <div className="px-4 py-6 text-center text-xs text-[#64748B]">
+                    Module 3 notifications are available for authorized workspace roles.
+                  </div>
+                ) : notificationsQuery.isLoading ? (
+                  <div className="px-4 py-6 text-center text-xs text-[#64748B]">
+                    Loading notifications...
+                  </div>
+                ) : notificationsQuery.isError ? (
+                  <div className="px-4 py-5 text-center text-xs">
+                    <p className="text-[#C44B4B] font-medium">
+                      {notificationsQuery.error?.message || 'Unable to load notifications'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => notificationsQuery.refetch()}
+                      className="mt-2 font-semibold text-[#3B82B0] hover:underline cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : notifications.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-xs text-[#64748B]">
+                    No notifications yet.
+                  </div>
+                ) : (
+                  notifications.map((item) => (
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() =>
-                        setUnreadIds((prev) =>
-                          prev.filter((id) => id !== item.id)
-                        )
-                      }
+                      onClick={() => handleNotificationClick(item)}
                       className={`w-full px-3.5 py-2.5 text-left hover:bg-[#F8F9FB] cursor-pointer ${
-                        isUnread ? 'bg-[#F3F8FC]' : ''
+                        !item.is_read ? 'bg-[#F3F8FC]' : ''
                       }`}
                     >
-                      <p className="text-xs font-semibold text-[#17212B]">
-                        {item.title}
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-semibold text-[#17212B]">
+                          {item.title}
+                        </p>
+                        {!item.is_read && (
+                          <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#599BC9]" />
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#64748B] line-clamp-2">
+                        {item.message}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-[#64748B]">
-                        {item.detail}
-                      </p>
+                      {item.created_at && (
+                        <p className="mt-1 text-[10px] text-[#94A3B8]">
+                          {formatRelativeTime(item.created_at)}
+                        </p>
+                      )}
                     </button>
-                  );
-                })}
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -282,7 +349,11 @@ export function Header({
                   </Link>
                 )}
 
-                {isAuthenticated ? (
+                {isDevAuthBypass ? (
+                  <p className="mt-1 rounded-md bg-[#FEF3C7] px-2.5 py-1.5 text-[11px] font-medium text-[#92400E]">
+                    Simulated dev admin active (auth &amp; backend calls mocked locally).
+                  </p>
+                ) : isAuthenticated ? (
                   <button
                     type="button"
                     role="menuitem"

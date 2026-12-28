@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { PlatformShellLayout } from '../layouts/PlatformShellLayout';
 import { LoadingState } from '../common/LoadingState';
 import { ProtectedRoute } from './ProtectedRoute';
+import { isDevAuthBypassEnabled } from '../lib/devAuthBypass';
 import { MODULE_3_MANAGEMENT_ROLES, MODULE_3_ROLES } from '../lib/rbac';
 
 // Lazy-loaded Authentication & Profile chunks
@@ -38,6 +39,41 @@ const ProfilePage = lazy(() =>
 const HelpdeskDashboardPage = lazy(() =>
   import('../modules/helpdesk/pages/HelpdeskDashboardPage').then((m) => ({
     default: m.HelpdeskDashboardPage,
+  }))
+);
+const MyWorkPage = lazy(() =>
+  import('../modules/helpdesk/pages/MyWorkPage').then((m) => ({
+    default: m.MyWorkPage,
+  }))
+);
+const TicketsListPage = lazy(() =>
+  import('../modules/helpdesk/pages/TicketsListPage').then((m) => ({
+    default: m.TicketsListPage,
+  }))
+);
+const TicketDetailPage = lazy(() =>
+  import('../modules/helpdesk/pages/TicketDetailPage').then((m) => ({
+    default: m.TicketDetailPage,
+  }))
+);
+const ProjectsListPage = lazy(() =>
+  import('../modules/helpdesk/pages/ProjectsListPage').then((m) => ({
+    default: m.ProjectsListPage,
+  }))
+);
+const ProjectDetailPage = lazy(() =>
+  import('../modules/helpdesk/pages/ProjectDetailPage').then((m) => ({
+    default: m.ProjectDetailPage,
+  }))
+);
+const TasksListPage = lazy(() =>
+  import('../modules/helpdesk/pages/TasksListPage').then((m) => ({
+    default: m.TasksListPage,
+  }))
+);
+const TaskDetailPage = lazy(() =>
+  import('../modules/helpdesk/pages/TaskDetailPage').then((m) => ({
+    default: m.TaskDetailPage,
   }))
 );
 const HelpdeskPlaceholderPage = lazy(() =>
@@ -84,17 +120,52 @@ function withHelpdeskShell(
 }
 
 export function AppRoutes() {
+  const devAuthBypass = import.meta.env.DEV && isDevAuthBypassEnabled();
+
   return (
     <Suspense fallback={<RouteSuspenseFallback />}>
       <Routes>
         <Route path="/" element={<Navigate to="/helpdesk" replace />} />
 
         {/* Shared Authentication Routes */}
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/verify-otp" element={<VerifyOtpPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route
+          path="/login"
+          element={
+            devAuthBypass ? <Navigate to="/helpdesk" replace /> : <LoginPage />
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            devAuthBypass ? <Navigate to="/helpdesk" replace /> : <RegisterPage />
+          }
+        />
+        <Route
+          path="/verify-otp"
+          element={
+            devAuthBypass ? <Navigate to="/helpdesk" replace /> : <VerifyOtpPage />
+          }
+        />
+        <Route
+          path="/forgot-password"
+          element={
+            devAuthBypass ? (
+              <Navigate to="/helpdesk" replace />
+            ) : (
+              <ForgotPasswordPage />
+            )
+          }
+        />
+        <Route
+          path="/reset-password"
+          element={
+            devAuthBypass ? (
+              <Navigate to="/helpdesk" replace />
+            ) : (
+              <ResetPasswordPage />
+            )
+          }
+        />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
         {/* Authenticated User Profile */}
@@ -124,111 +195,37 @@ export function AppRoutes() {
         {/* Module 3 Sub-routes */}
         <Route
           path="/helpdesk/my-work"
-          element={withHelpdeskShell(
-            <HelpdeskPlaceholderPage
-              pageTitle="My Work"
-              description="Personal priority queue grouped into Overdue, Due Today, and Due This Week (Asia/Kolkata) across tasks, subtasks, and tickets."
-              plannedEndpoints={['GET /api/helpdesk/my-work']}
-            />
-          )}
+          element={withHelpdeskShell(<MyWorkPage />)}
         />
 
         <Route
           path="/helpdesk/tickets"
-          element={withHelpdeskShell(
-            <HelpdeskPlaceholderPage
-              pageTitle="Tickets"
-              description="Helpdesk ticket queue with TKT-XXXX tracking, SLA countdowns, overdue indicators, assignment, and priority controls."
-              plannedEndpoints={[
-                'GET /api/helpdesk/tickets',
-                'POST /api/helpdesk/tickets',
-              ]}
-            />
-          )}
+          element={withHelpdeskShell(<TicketsListPage />)}
         />
 
         <Route
           path="/helpdesk/tickets/:id"
-          element={withHelpdeskShell(
-            <HelpdeskPlaceholderPage
-              pageTitle="Ticket Detail"
-              description="Detailed ticket view with strict status transitions, comments & @mentions, file attachments/web links, and audit history."
-              plannedEndpoints={[
-                'GET /api/helpdesk/tickets/:id',
-                'PATCH /api/helpdesk/tickets/:id/status',
-                'PATCH /api/helpdesk/tickets/:id/assign',
-                'PATCH /api/helpdesk/tickets/:id/priority',
-                'GET /api/helpdesk/tickets/:id/comments',
-                'GET /api/helpdesk/tickets/:id/history',
-                'GET /api/helpdesk/tickets/:ticketId/attachments',
-              ]}
-            />
-          )}
+          element={withHelpdeskShell(<TicketDetailPage />)}
         />
 
         <Route
           path="/helpdesk/projects"
-          element={withHelpdeskShell(
-            <HelpdeskPlaceholderPage
-              pageTitle="Projects"
-              description="Role-scoped project directory showing progress_percent, timelines, and project management actions for admins and managers."
-              plannedEndpoints={[
-                'GET /api/helpdesk/projects',
-                'POST /api/helpdesk/projects',
-              ]}
-            />
-          )}
+          element={withHelpdeskShell(<ProjectsListPage />)}
         />
 
         <Route
           path="/helpdesk/projects/:id"
-          element={withHelpdeskShell(
-            <HelpdeskPlaceholderPage
-              pageTitle="Project Detail & Members"
-              description="Project workspace with member management, task breakdown, and project Kanban shortcut."
-              plannedEndpoints={[
-                'GET /api/helpdesk/projects/:id',
-                'PUT /api/helpdesk/projects/:id',
-                'DELETE /api/helpdesk/projects/:id',
-                'GET /api/helpdesk/projects/:id/members',
-                'POST /api/helpdesk/projects/:id/members',
-                'DELETE /api/helpdesk/projects/:id/members/:userId',
-              ]}
-            />
-          )}
+          element={withHelpdeskShell(<ProjectDetailPage />)}
         />
 
         <Route
           path="/helpdesk/tasks"
-          element={withHelpdeskShell(
-            <HelpdeskPlaceholderPage
-              pageTitle="Tasks"
-              description="Active project and assigned tasks with priority, source tags (manual, meeting, field), and estimated vs actual hours."
-              plannedEndpoints={[
-                'GET /api/helpdesk/tasks',
-                'POST /api/helpdesk/tasks',
-              ]}
-            />
-          )}
+          element={withHelpdeskShell(<TasksListPage />)}
         />
 
         <Route
           path="/helpdesk/tasks/:id"
-          element={withHelpdeskShell(
-            <HelpdeskPlaceholderPage
-              pageTitle="Task Detail"
-              description="Full task workspace featuring subtasks, live timer & manual time logs, comments & @mentions, attachments/links, and history."
-              plannedEndpoints={[
-                'GET /api/helpdesk/tasks/:id',
-                'PATCH /api/helpdesk/tasks/:id',
-                'GET /api/helpdesk/tasks/:taskId/subtasks',
-                'POST /api/helpdesk/tasks/:id/timer',
-                'GET /api/helpdesk/tasks/:taskId/time-logs',
-                'GET /api/helpdesk/tasks/:taskId/comments',
-                'GET /api/helpdesk/tasks/:id/history',
-              ]}
-            />
-          )}
+          element={withHelpdeskShell(<TaskDetailPage />)}
         />
 
         <Route

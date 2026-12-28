@@ -10,7 +10,7 @@ import { getRoleLabel } from '../../lib/rbac';
 import { isSupabaseConfigured, supabase } from '../../lib/supabaseClient';
 
 export function ProfilePage() {
-  const { profile, displayIdentity, isAuthenticated } = useAuth();
+  const { profile, displayIdentity, isAuthenticated, isDevAuthBypass } = useAuth();
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -40,10 +40,12 @@ export function ProfilePage() {
     setPasswordErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
-    if (!isSupabaseConfigured || !supabase || !isAuthenticated) {
+    if (isDevAuthBypass || !isSupabaseConfigured || !supabase || !isAuthenticated) {
       setPasswordFeedback({
         type: 'error',
-        message: 'Live Supabase authentication is required to change your password.',
+        message: isDevAuthBypass
+          ? 'Password updates are disabled while temporary dev auth bypass is active.'
+          : 'Live Supabase authentication is required to change your password.',
       });
       return;
     }

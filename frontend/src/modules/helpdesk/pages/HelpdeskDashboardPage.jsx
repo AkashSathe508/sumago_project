@@ -1,25 +1,80 @@
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DashboardCard } from '../../../common/DashboardCard';
+import { LoadingState } from '../../../common/LoadingState';
+import { ErrorState } from '../../../common/ErrorState';
+import { useAuth } from '../../../context/useAuth';
 import { KpiDocumentIcon } from '../components/KpiDocumentIcon';
 import { TicketsByStatusChart } from '../components/TicketsByStatusChart';
 import { TaskOverviewChart } from '../components/TaskOverviewChart';
 import { DashboardActivityTable } from '../components/DashboardActivityTable';
-import {
-  DASHBOARD_KPI_PREVIEW,
-  MY_TASKS_PREVIEW,
-  RECENT_TICKETS_PREVIEW,
-  TASK_OVERVIEW_PREVIEW,
-  TICKETS_BY_STATUS_PREVIEW,
-} from '../mocks/dashboardMockData';
+import { useTasksQuery, useTicketsQuery } from '../hooks/useHelpdeskQueries';
+import { aggregateTicketStatusBuckets } from '../utils/ticketStatusMapper';
 
 export function HelpdeskDashboardPage() {
   const navigate = useNavigate();
+  const { profile } = useAuth();
+
+  const ticketsQuery = useTicketsQuery();
+  const tasksQuery = useTasksQuery();
+
+  const tickets = useMemo(
+    () => ticketsQuery.data || [],
+    [ticketsQuery.data]
+  );
+  const tasks = useMemo(
+    () => tasksQuery.data || [],
+    [tasksQuery.data]
+  );
+
+  const ticketStats = useMemo(() => {
+    const byStatus = tickets.reduce((acc, ticket) => {
+      const key = String(ticket.status || '').toLowerCase();
+      if (key) acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    }, {});
+    return aggregateTicketStatusBuckets(byStatus);
+  }, [tickets]);
+
+  const myAssignedTasks = useMemo(() => {
+    if (!profile?.id) return [];
+    return tasks.filter((task) => task.assigned_to === profile.id);
+  }, [tasks, profile]);
+
+  const myActiveTaskCount = useMemo(
+    () => myAssignedTasks.filter((task) => task.status !== 'completed').length,
+    [myAssignedTasks]
+  );
+
+  const isLoading = ticketsQuery.isLoading || tasksQuery.isLoading;
+  const error = ticketsQuery.error || tasksQuery.error;
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <LoadingState message="Loading Helpdesk & Task overview..." rows={4} />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <ErrorState
+        title="Unable to load Helpdesk overview"
+        message={error.message || 'Failed to retrieve tickets or tasks from the server.'}
+        onRetry={() => {
+          ticketsQuery.refetch();
+          tasksQuery.refetch();
+        }}
+      />
+    );
+  }
 
   const kpiCards = [
     {
       id: 'open-tickets',
       label: 'Open Tickets',
-      value: DASHBOARD_KPI_PREVIEW.openTickets,
+      value: ticketStats.open,
       iconBgClass: 'bg-[#FBEAEA]',
       iconColor: '#E66B6B',
       to: '/helpdesk/tickets',
@@ -27,7 +82,7 @@ export function HelpdeskDashboardPage() {
     {
       id: 'in-progress',
       label: 'In Progress',
-      value: DASHBOARD_KPI_PREVIEW.inProgressTickets,
+      value: ticketStats.inProgress,
       iconBgClass: 'bg-[#E6F2FA]',
       iconColor: '#599BC9',
       to: '/helpdesk/tickets',
@@ -35,7 +90,7 @@ export function HelpdeskDashboardPage() {
     {
       id: 'resolved',
       label: 'Resolved',
-      value: DASHBOARD_KPI_PREVIEW.resolvedTickets,
+      value: ticketStats.resolved,
       iconBgClass: 'bg-[#E7F6EA]',
       iconColor: '#69BE78',
       to: '/helpdesk/tickets',
@@ -43,7 +98,7 @@ export function HelpdeskDashboardPage() {
     {
       id: 'my-tasks',
       label: 'My Tasks',
-      value: DASHBOARD_KPI_PREVIEW.myTasks,
+      value: myActiveTaskCount,
       iconBgClass: 'bg-[#F1EAF7]',
       iconColor: '#9872B4',
       to: '/helpdesk/my-work',
@@ -69,23 +124,23 @@ export function HelpdeskDashboardPage() {
         ))}
       </section>
 
-      {/* Row 2: Tickets by Status (Doughnut) & Task Overview (Grouped Bar) */}
+      {/* Row 2: Tickets by Status (Doughnut) & Task Overview (Unavailable state when backend lacks history) */}
       <section
         aria-label="Helpdesk Charts"
         className="grid grid-cols-1 gap-4 lg:grid-cols-12"
       >
         <div className="lg:col-span-5">
-          <TicketsByStatusChart data={TICKETS_BY_STATUS_PREVIEW} />
+          <TicketsByStatusChart data={ticketStats} />
         </div>
         <div className="lg:col-span-7">
-          <TaskOverviewChart data={TASK_OVERVIEW_PREVIEW} />
+          <TaskOverviewChart data={null} />
         </div>
       </section>
 
       {/* Row 3: Recent Tickets & My Tasks Tabbed Table */}
       <DashboardActivityTable
-        tickets={RECENT_TICKETS_PREVIEW}
-        tasks={MY_TASKS_PREVIEW}
+        tickets={tickets.slice(0, 5)}
+        tasks={myAssignedTasks.slice(0, 5)}
       />
     </div>
   );
