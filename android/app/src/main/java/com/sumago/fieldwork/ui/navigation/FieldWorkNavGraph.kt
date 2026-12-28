@@ -1,31 +1,65 @@
 package com.sumago.fieldwork.ui.navigation
 
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.sumago.fieldwork.ui.components.AppIcons
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import com.sumago.fieldwork.data.FieldRepository
+import io.github.jan.supabase.auth.auth
+import com.sumago.fieldwork.data.Session
+import com.sumago.fieldwork.data.SessionUi
 import com.sumago.fieldwork.ui.components.BottomTab
 import com.sumago.fieldwork.ui.components.FieldWorkBottomBar
-import com.sumago.fieldwork.ui.components.PillTone
-import com.sumago.fieldwork.ui.screens.PlaceItemUi
-import com.sumago.fieldwork.ui.screens.PlanItemUi
+import com.sumago.fieldwork.ui.components.SumagoMotion
+import com.sumago.fieldwork.ui.components.SumagoSnackbarHost
+import com.sumago.fieldwork.ui.components.rememberAnimationsEnabled
 import com.sumago.fieldwork.ui.screens.Screen01OtpLogin
 import com.sumago.fieldwork.ui.screens.Screen02HomeToday
 import com.sumago.fieldwork.ui.screens.Screen03CheckInSelfie
 import com.sumago.fieldwork.ui.screens.Screen04CheckOutHours
 import com.sumago.fieldwork.ui.screens.Screen05DailyPlan
 import com.sumago.fieldwork.ui.screens.Screen06WorkLogList
+import com.sumago.fieldwork.ui.screens.WorkLogEntryUi
 import com.sumago.fieldwork.ui.screens.Screen07WorkLogEntry
 import com.sumago.fieldwork.ui.screens.Screen08AttendanceCalendar
 import com.sumago.fieldwork.ui.screens.Screen09LiveLocationMyDay
@@ -39,23 +73,33 @@ import com.sumago.fieldwork.ui.screens.Screen16CheckInConfirmed
 import com.sumago.fieldwork.ui.screens.Screen17PhotoCapture
 import com.sumago.fieldwork.ui.screens.Screen18LocationConsent
 import com.sumago.fieldwork.ui.screens.Screen19SignInPassword
+import com.sumago.fieldwork.ui.screens.PlaceRowUi
 import com.sumago.fieldwork.ui.screens.Screen20AddPlanItem
 import com.sumago.fieldwork.ui.screens.Screen21FieldMeeting
 import com.sumago.fieldwork.ui.screens.Screen22Places
 import com.sumago.fieldwork.ui.screens.Screen23TagPlace
+import com.sumago.fieldwork.ui.screens.DayDetailRowUi
 import com.sumago.fieldwork.ui.screens.Screen24AttendanceDayDetail
 import com.sumago.fieldwork.ui.screens.Screen25LeaveList
 import com.sumago.fieldwork.ui.screens.Screen26ReviewQueue
 import com.sumago.fieldwork.ui.screens.Screen27PlanVsActual
 import com.sumago.fieldwork.ui.screens.Screen28Notifications
 import com.sumago.fieldwork.ui.screens.Screen29OfflineQueue
+import com.sumago.fieldwork.ui.theme.FieldWorkTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
 
 sealed class Route(val key: String) {
-    // Auth flow (no bottom bar)
     data object OtpLogin : Route("01_otp_login")
     data object SignInPassword : Route("19_sign_in_password")
 
-    // Main app routes (each tab preserves its own back stack)
     data object HomeToday : Route("02_home_today")
     data object CheckInSelfie : Route("03_check_in_selfie")
     data object CheckOutHours : Route("04_check_out_hours")
@@ -96,79 +140,349 @@ private fun Route.showsBottomBar(): Boolean = when (this) {
     Route.Places,
     Route.LeaveList,
     Route.ReviewQueue,
+    Route.ManagerReview,
     Route.PlanVsActual,
-    Route.Notifications -> true
+    Route.Notifications,
+    Route.CheckOutHours,
+    Route.WorkLogEntry,
+    Route.LiveLocationMyDay,
+    Route.LeaveRequest,
+    Route.AddPlanItem,
+    Route.FieldMeeting,
+    Route.TagPlace,
+    Route.AttendanceDayDetail,
+    Route.OfflineQueue -> true
     else -> false
 }
 
+/** "1 Dec – 28 Dec" from the employee's real attendance rows; null when there are none. */
+/** The day's total straight from field_attendance_days.hours. Never recomputed in the app. */
+private fun formatHoursLabel(hours: Double?): String? {
+    if (hours == null || hours.isNaN() || hours < 0) return null
+    val totalMinutes = Math.round(hours * 60).toInt()
+    return "${totalMinutes / 60}h " + (totalMinutes % 60).toString().padStart(2, '0') + "m"
+}
+
+private fun attendanceRangeLabel(dates: List<String>): String? {
+    if (dates.isEmpty()) return null
+    val parsed = dates.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+    if (parsed.isEmpty()) return null
+    val fmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    val first = parsed.min()
+    val last = parsed.max()
+    return if (first == last) first.format(fmt) else first.format(fmt) + " – " + last.format(fmt)
+}
+
+private fun formatWorkDate(date: String?): String? {
+    if (date.isNullOrBlank()) return null
+    return runCatching {
+        LocalDate.parse(date).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
+    }.getOrNull() ?: date
+}
+
+private fun formatClock(iso: String?): String? {
+    if (iso.isNullOrBlank()) return null
+    return runCatching {
+        OffsetDateTime.parse(iso)
+            .atZoneSameInstant(ZoneId.of("Asia/Kolkata"))
+            .format(DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH))
+    }.getOrNull()
+}
+
+private fun formatDuration(checkInAt: String?, checkOutAt: String?): String? {
+    if (checkInAt.isNullOrBlank()) return null
+    return runCatching {
+        val start = OffsetDateTime.parse(checkInAt)
+        // Still on the clock: show the time worked so far rather than nothing.
+        val end = if (checkOutAt.isNullOrBlank()) OffsetDateTime.now() else OffsetDateTime.parse(checkOutAt)
+        val totalMinutes = Duration.between(start, end).toMinutes()
+        if (totalMinutes < 0) return null
+        val hours = totalMinutes / 60
+        val mins = totalMinutes % 60
+        "${hours}h ${mins.toString().padStart(2, '0')}m"
+    }.getOrNull()
+}
+
+private fun formatSiteDistance(session: SessionUi?): String? {
+    val metres = session?.checkInDistanceM
+    val limit = session?.siteRadiusM
+    return when {
+        metres != null && limit != null -> "${metres.roundToInt()} m from site · limit $limit m"
+        metres != null -> "${metres.roundToInt()} m from site"
+        limit != null -> "Limit $limit m"
+        else -> null
+    }
+}
+
+/** Distance only, for the outside-reason headline: "312 m from site", or null when unknown. */
+private fun formatSiteMetres(session: SessionUi?): String? {
+    val metres = session?.checkInDistanceM ?: return null
+    return "${metres.roundToInt()} m from site"
+}
+
+private fun homeSubtitle(session: SessionUi?): String? {
+    val day = formatWorkDate(session?.workDate)
+        ?: java.time.LocalDate.now().format(
+            java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.US)
+        )
+    val site = session?.siteName
+    val parts = listOfNotNull(day, site).filter { it.isNotBlank() }
+    return if (parts.isEmpty()) null else parts.joinToString(" · ")
+}
+
+private fun checkInStatusLabel(session: SessionUi?): String = when {
+    session == null -> "Not checked in"
+    session.checkedIn -> "Checked in"
+    session.checkOutAt != null -> "Checked out"
+    else -> "Not checked in"
+}
+
+// TEMPORARY capture route, for screenshots only. Set to a Route to boot straight into that screen,
+// capture, then set back to null and remove before the sweep report. It never ships as non-null.
+private fun captureRoute(key: String?): Route? = when (key) {
+    "01_otp_login" -> Route.OtpLogin
+    "02_home_today" -> Route.HomeToday
+    "08_attendance" -> Route.AttendanceCalendar
+    "03_check_in" -> Route.CheckInSelfie
+    "04_check_out" -> Route.CheckOutHours
+    "05_daily_plan" -> Route.DailyPlan
+    "06_work_log" -> Route.WorkLogList
+    "09_live_location" -> Route.LiveLocationMyDay
+    "07_work_log_entry" -> Route.WorkLogEntry
+    "10_team_on_map" -> Route.TeamOnMap
+    "11_manager_review" -> Route.ManagerReview
+    "12_reports" -> Route.Reports
+    "13_leave_request" -> Route.LeaveRequest
+    "14_profile_settings" -> Route.ProfileSettings
+    "15_outside_reason" -> Route.CheckInOutsideReason
+    "15_check_in_outside_reason" -> Route.CheckInOutsideReason
+    "16_check_in_confirmed" -> Route.CheckInConfirmed
+    "17_photo_capture" -> Route.PhotoCapture
+    "18_location_consent" -> Route.LocationConsent
+    "19_sign_in" -> Route.SignInPassword
+    "20_add_plan_item" -> Route.AddPlanItem
+    "21_field_meeting" -> Route.FieldMeeting
+    "22_places" -> Route.Places
+    "23_tag_place" -> Route.TagPlace
+    "24_attendance_day" -> Route.AttendanceDayDetail
+    "25_leave_list" -> Route.LeaveList
+    "26_review_queue" -> Route.ReviewQueue
+    "27_plan_vs_actual" -> Route.PlanVsActual
+    "28_notifications" -> Route.Notifications
+    "29_offline_queue" -> Route.OfflineQueue
+    else -> null
+}
+
 @Composable
-fun FieldWorkNavGraph() {
-    var authRoute by remember { mutableStateOf<Route?>(Route.OtpLogin) }
-    var currentTab by remember { mutableStateOf(BottomTab.Today) }
+fun FieldWorkNavGraph(captureRouteKey: String? = null) {
+    val CAPTURE_ROUTE = captureRoute(captureRouteKey)
+    // Auth gate: start undecided and let the stored Supabase session decide, so an activity
+    // recreation (theme change, rotation) lands back on the app instead of the sign-in screen.
+    var authRoute by remember { mutableStateOf<Route?>(null) }
+    var restoringSession by remember { mutableStateOf(true) }
+    var offlineBoot by remember { mutableStateOf(false) }
+    var bootAttempt by remember { mutableIntStateOf(0) }
+    var currentTab by remember { mutableStateOf(if (CAPTURE_ROUTE != null) BottomTab.More else BottomTab.Today) }
+    var unsavedDirty by remember { mutableStateOf(false) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    var backProgress by remember { mutableFloatStateOf(0f) }
 
-    // Shared in-memory UI state lifted above tabs/screens.
-    var unreadNotificationsCount by remember { mutableIntStateOf(2) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val animationsOn = rememberAnimationsEnabled()
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    val planItems = remember {
-        mutableStateListOf(
-            PlanItemUi(
-                title = "Site measurement, Block B",
-                subtitle = "09:30 · Satpur MIDC · 42 min",
-                homeSubtitle = "09:30 · Satpur MIDC",
-                status = "Done",
-                isMorning = true
-            ),
-            PlanItemUi(
-                title = "Material check at godown",
-                subtitle = "12:00 · Ambad Link Rd · 1.8 km",
-                homeSubtitle = "12:00 · Ambad Link Rd",
-                status = "Next",
-                isMorning = true
-            ),
-            PlanItemUi(
-                title = "Client walkthrough",
-                subtitle = "16:00 · Gangapur Rd",
-                homeSubtitle = "16:00 · Gangapur Rd",
-                status = "Planned",
-                isMorning = false
-            )
+    val session = Session.current
+    val cachedPlans by FieldRepository.cachedPlans.collectAsState()
+    val queuedActions by FieldRepository.queue.collectAsState()
+    val workLogRows by FieldRepository.workLogs.collectAsState()
+    val attendanceDates by FieldRepository.attendanceDates.collectAsState()
+    val attendanceHours by FieldRepository.attendanceHours.collectAsState()
+    val attendanceStatus by FieldRepository.attendanceStatus.collectAsState()
+    val places by FieldRepository.places.collectAsState()
+    val teamPoints by FieldRepository.teamPoints.collectAsState()
+    // The device's own fix, used by the check-in and check-out calls. Null means no fix yet, and
+    // then nothing is written: a check-in without a real position is not a check-in.
+    val deviceFix = com.sumago.fieldwork.ui.rememberDeviceFix()
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+
+    // M1-06: a checked-in day always has the tracking service running, including after the process
+    // was killed and the app reopened. It is stopped on check-out.
+    androidx.compose.runtime.LaunchedEffect(session?.checkInAt, session?.checkOutAt) {
+        val s = session ?: return@LaunchedEffect
+        if (s.checkInAt != null && s.checkOutAt == null) {
+            com.sumago.fieldwork.data.LocationTrackingService.start(appContext)
+        }
+    }
+
+    /** Turns the RPC's raised error into the sentence the person should see. */
+    fun writeError(t: Throwable?): String {
+        val raw = t?.message ?: "unknown error"
+        return when {
+            raw.contains("selfie_required", true) -> "Take a selfie to check in."
+            raw.contains("outside_site_radius", true) -> "You are outside the site. Add a reason to check in."
+            raw.contains("already_checked_in", true) -> "You are already checked in today."
+            raw.contains("no_check_in_today", true) -> "You have not checked in today."
+            raw.contains("already_checked_out", true) -> "You have already checked out today."
+            else -> raw
+        }
+    }
+    val isRefreshing by FieldRepository.isRefreshing.collectAsState()
+    val plans = if (cachedPlans.isNotEmpty() || Session.plans.isEmpty()) cachedPlans else Session.plans
+    val notificationRows by FieldRepository.notifications.collectAsState()
+    // One source for the bell dot and for 28's header: the rows themselves.
+    val unreadCount = if (notificationRows.isEmpty()) (com.sumago.fieldwork.data.Session.current?.unread ?: 0) else notificationRows.count { it.readAt == null }
+    val reviewLogIdState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val reviewLogId = reviewLogIdState.value
+    val reviewQueueRows by FieldRepository.reviewQueue.collectAsState()
+    val reviewQueueError by FieldRepository.reviewQueueError.collectAsState()
+    val selectedReview = reviewQueueRows.firstOrNull { it.workLogId == reviewLogId }
+    val sameDayReviews = reviewQueueRows.filter {
+        it.employeeId == selectedReview?.employeeId && it.workDate == selectedReview?.workDate
+    }
+    val submissionIndex = sameDayReviews.indexOfFirst { it.workLogId == selectedReview?.workLogId } + 1
+    val submissionTotal = sameDayReviews.size
+    val avatarInitials = session?.initials ?: ""
+
+    // Restore the stored session once per activity instance. Without this a theme change
+    // recreates the activity, Session.current is null again and the user is thrown out.
+    // A stored Supabase session means the user is signed in; a slow bootstrap must never throw
+    // them back to the auth screen. Only "no stored session at all" goes to sign-in.
+    LaunchedEffect(bootAttempt) {
+        restoringSession = true
+        offlineBoot = false
+        // A stored session that has passed its access-token lifetime is not returned by
+        // currentSessionOrNull(), so the app used to look signed out an hour after signing in.
+        // Load the stored session and refresh it with the stored refresh token first.
+        android.util.Log.i("SumagoBoot", "step1 load stored session")
+        // Load the persisted session into memory before deciding anything. Without this the
+        // client has nothing to refresh and an existing session reads as "signed out".
+        runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.sumago.fieldwork.data.Supabase.client.auth.loadFromStorage()
+            }
+        }
+        android.util.Log.i("SumagoBoot", "step1b session probe")
+        val beforeRefresh = runCatching {
+            com.sumago.fieldwork.data.Supabase.client.auth.currentSessionOrNull() != null
+        }.getOrNull()
+        var refreshError: Throwable? = null
+        if (beforeRefresh != true) {
+            // The stored session outlives its access token; refresh it with the stored refresh
+            // token so an expired hour does not read as "signed out".
+            runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.sumago.fieldwork.data.Supabase.client.auth.refreshCurrentSession()
+                }
+            }.onFailure { refreshError = it }
+        }
+        val authRejected = refreshError is io.github.jan.supabase.exceptions.RestException
+        // Only a transport failure means the backend is unreachable. With no stored session at all
+        // the refresh call fails with a plain IllegalStateException, and reading that as a network
+        // failure left a signed-out user on the offline splash instead of the sign-in screen.
+        fun transportFailure(t: Throwable?): Boolean {
+            var e = t
+            var depth = 0
+            while (e != null && depth < 6) {
+                if (e is java.io.IOException) return true
+                if (e is io.ktor.client.plugins.HttpRequestTimeoutException) return true
+                e = e.cause
+                depth++
+            }
+            return false
+        }
+        val networkFailed = transportFailure(refreshError)
+        android.util.Log.i(
+            "SumagoBoot",
+            "refresh err=" + refreshError?.javaClass?.simpleName +
+                " msg=" + refreshError?.message?.take(120) +
+                " rejected=$authRejected network=$networkFailed"
         )
-    }
-
-    val assignedPlaces = remember {
-        mutableStateListOf(
-            PlaceItemUi("Satpur MIDC, Plot 14", "Site", "Site · 38 m away · visited today", AppIcons.MapPin, PillTone.Blue),
-            PlaceItemUi("Ambad godown", "Store", "Store · 1.8 km away · visited today", AppIcons.Clipboard, PillTone.Purple),
-            PlaceItemUi("Gangapur Rd office", "Office", "Office · 4.6 km away · visited today", AppIcons.Flag, PillTone.Green),
-            PlaceItemUi("Panchavati site", "Site", "Site · 7.1 km away · last Tue", AppIcons.MapPin, PillTone.Neutral),
-            PlaceItemUi("Deolali yard", "Store", "Store · 18.4 km away · last week", AppIcons.Clipboard, PillTone.Neutral)
+        android.util.Log.i("SumagoBoot", "step3 refresh done")
+        val probe = runCatching {
+            com.sumago.fieldwork.data.Supabase.client.auth.currentSessionOrNull() != null
+        }
+        val hadStored = Session.current != null || probe.getOrDefault(false)
+        android.util.Log.i(
+            "SumagoBoot",
+            "probe=${probe.getOrNull()} err=${probe.exceptionOrNull()?.javaClass?.simpleName} " +
+                "session=${Session.current != null} hadStored=$hadStored"
         )
-    }
 
-    val taggedPlaces = remember {
-        mutableStateListOf(
-            PlaceItemUi("Rane bungalow gate", "Site", "Site · tagged Tue · 3.2 km", AppIcons.Plus, PillTone.Amber),
-            PlaceItemUi("Pathardi phata supplier", "Store", "Store · tagged 19 Dec", AppIcons.Plus, PillTone.Amber)
+        if (Session.current == null) {
+            // Bounded so the splash cannot hang forever; Session.restore blocks on first call so
+            // it must stay off the main dispatcher.
+            kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Session.restore() }
+            }
+        }
+        if (Session.current == null && hadStored) {
+            // One background retry, still on the splash, before giving up on the network.
+            kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Session.restore() }
+            }
+        }
+        android.util.Log.i(
+            "SumagoBoot",
+            "branch session=${Session.current != null} hadStored=$hadStored"
         )
+        when {
+            Session.current != null -> authRoute = null
+            networkFailed || hadStored -> {
+                // Session exists but the backend is unreachable: stay on the splash with a retry
+                // instead of signing the user out.
+                authRoute = null
+                offlineBoot = true
+            }
+            else -> authRoute = Route.SignInPassword
+        }
+        restoringSession = false
     }
 
-    var selectedPlanPlaceName by remember { mutableStateOf("Ambad godown") }
-    var selectedPlanPlaceSubtitle by remember { mutableStateOf("Ambad Link Rd · 1.8 km away") }
-
-    // Server sync hooks (no backend wired in this UI foundation pass).
-    fun syncMarkAllNotificationsRead() {
-        // TODO(server): PUT /api/notifications/read-all
-        unreadNotificationsCount = 0
+    // Seed SWR cache whenever session refreshes.
+    LaunchedEffect(Session.plans) {
+        FieldRepository.seedFromSession()
     }
 
-    fun syncCreatePlanItem(item: PlanItemUi) {
-        // TODO(server): POST /api/field/plans
-        planItems.add(item)
+    // First load. The ON_RESUME observer below only fires on a later resume, so a cold start used
+    // to leave every list empty - work logs had no seed, so 06 read "0 entries" with two rows in
+    // the database. Load once as soon as the session is known.
+    LaunchedEffect(restoringSession, session?.email) {
+        if (!restoringSession && Session.current != null) {
+            FieldRepository.refreshPlans()
+            FieldRepository.refreshWorkLogs()
+            FieldRepository.refreshReviewQueue()
+            FieldRepository.refreshAttendanceDates()
+            FieldRepository.refreshPlaces()
+            FieldRepository.refreshTeam()
+            FieldRepository.refreshNotifications()
+        }
     }
 
-    fun syncCreatePlace(place: PlaceItemUi) {
-        // TODO(server): POST /api/field/places
-        taggedPlaces.add(place)
+    // Stale-while-revalidate refresh on lifecycle RESUMED (Item 6).
+    DisposableEffect(context) {
+        val owner = context as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && Session.current != null) {
+                scope.launch {
+                    // A session can expire while the app is backgrounded; refresh it before the
+                    // plans call so coming back does not bounce to sign-in.
+                    runCatching {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.sumago.fieldwork.data.Supabase.client.auth.refreshCurrentSession()
+                        }
+                    }
+                    FieldRepository.refreshPlans()
+                    FieldRepository.refreshWorkLogs()
+                    FieldRepository.refreshReviewQueue()
+                    FieldRepository.refreshAttendanceDates()
+                    FieldRepository.refreshPlaces()
+                    FieldRepository.refreshTeam()
+                }
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
     }
 
     val tabStacks = remember {
@@ -177,7 +491,7 @@ fun FieldWorkNavGraph() {
             BottomTab.Plan to mutableStateListOf<Route>(Route.DailyPlan),
             BottomTab.Log to mutableStateListOf<Route>(Route.WorkLogList),
             BottomTab.Map to mutableStateListOf<Route>(Route.TeamOnMap),
-            BottomTab.More to mutableStateListOf<Route>(Route.ProfileSettings)
+            BottomTab.More to mutableStateListOf<Route>(CAPTURE_ROUTE ?: Route.ProfileSettings)
         )
     }
 
@@ -186,10 +500,12 @@ fun FieldWorkNavGraph() {
     fun activeStack() = tabStacks.getValue(currentTab)
 
     fun push(route: Route) {
+        unsavedDirty = false
         activeStack().add(route)
     }
 
-    fun pop() {
+    fun popImmediate() {
+        unsavedDirty = false
         val stack = activeStack()
         if (stack.size > 1) {
             val popped = stack.removeAt(stack.lastIndex)
@@ -197,7 +513,17 @@ fun FieldWorkNavGraph() {
         }
     }
 
+    fun pop() {
+        val current = activeStack().last()
+        if (unsavedDirty && (current == Route.WorkLogEntry || current == Route.AddPlanItem)) {
+            showDiscardDialog = true
+        } else {
+            popImmediate()
+        }
+    }
+
     fun switchTab(tab: BottomTab) {
+        unsavedDirty = false
         if (tab == currentTab) {
             val stack = activeStack()
             while (stack.size > 1) {
@@ -209,6 +535,7 @@ fun FieldWorkNavGraph() {
     }
 
     fun resetToHome() {
+        unsavedDirty = false
         authRoute = null
         currentTab = BottomTab.Today
         tabStacks.forEach { (tab, stack) ->
@@ -224,19 +551,102 @@ fun FieldWorkNavGraph() {
         }
     }
 
+    val slidePx = with(LocalDensity.current) { 8.dp.roundToPx() }
+
     val currentAuth = authRoute
-    if (currentAuth != null) {
-        BackHandler(enabled = currentAuth != Route.OtpLogin) {
-            authRoute = Route.OtpLogin
+    if (restoringSession || offlineBoot) {
+        // Splash gate: the app's own mark while the stored session resolves. It is driven by
+        // restoringSession, not a timer, so it hands off the instant restore returns.
+        val rc = FieldWorkTheme.colors
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(rc.background),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                androidx.compose.foundation.Canvas(modifier = Modifier.size(96.dp)) {
+                    val stroke = size.minDimension * 0.068f
+                    val r = size.minDimension * 0.315f
+                    val c = center
+                    drawCircle(
+                        color = rc.ink,
+                        radius = r,
+                        center = c,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+                    )
+                    val p1 = androidx.compose.ui.geometry.Offset(c.x - r * 0.44f, c.y + r * 0.02f)
+                    val p2 = androidx.compose.ui.geometry.Offset(c.x - r * 0.11f, c.y + r * 0.33f)
+                    val p3 = androidx.compose.ui.geometry.Offset(c.x + r * 0.46f, c.y - r * 0.31f)
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(p1.x, p1.y); lineTo(p2.x, p2.y); lineTo(p3.x, p3.y)
+                    }
+                    drawPath(
+                        path = path,
+                        color = rc.ink,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = stroke,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round
+                        )
+                    )
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
+                Text(
+                    text = "Sumago",
+                    style = androidx.compose.ui.text.TextStyle(
+                        color = rc.ink,
+                        fontSize = 30.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        letterSpacing = (-1.05).sp
+                    )
+                )
+                if (offlineBoot) {
+                    Text(
+                        text = "Can't reach Sumago right now",
+                        style = FieldWorkTheme.type.support.copy(color = rc.textMuted)
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                    androidx.compose.material3.TextButton(onClick = { bootAttempt++ }) {
+                        Text(text = "Try again", style = FieldWorkTheme.type.rowTitle.copy(color = rc.accent))
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                }
+            }
         }
-        Crossfade(targetState = currentAuth, label = "auth") { route ->
+        return
+    }
+
+    if (currentAuth != null) {
+        BackHandler(enabled = currentAuth != Route.SignInPassword) {
+            authRoute = Route.SignInPassword
+        }
+        AnimatedContent(
+            targetState = currentAuth,
+            transitionSpec = {
+                (fadeIn(SumagoMotion.standardSpec(animationsOn)) +
+                    slideInHorizontally(SumagoMotion.standardSpec(animationsOn)) { slidePx }) togetherWith
+                    (fadeOut(SumagoMotion.exitSpec(animationsOn)) +
+                        slideOutHorizontally(SumagoMotion.exitSpec(animationsOn)) { -slidePx })
+            },
+            label = "auth"
+        ) { route ->
             when (route) {
                 Route.OtpLogin -> Screen01OtpLogin(
-                    onVerify = { resetToHome() },
+                    onVerify = { authRoute = Route.SignInPassword },
                     onUsePassword = { authRoute = Route.SignInPassword }
                 )
                 Route.SignInPassword -> Screen19SignInPassword(
-                    onSignIn = { resetToHome() },
+                    onSignIn = {
+                        android.util.Log.i(
+                            "SumagoBoot",
+                            "afterSignIn stored=" + runCatching {
+                                com.sumago.fieldwork.data.Supabase.client.auth.currentSessionOrNull() != null
+                            }.getOrNull()
+                        )
+                        FieldRepository.seedFromSession()
+                        resetToHome()
+                    },
                     onForgotPassword = { authRoute = Route.OtpLogin }
                 )
                 else -> {}
@@ -248,242 +658,867 @@ fun FieldWorkNavGraph() {
     val stack = activeStack()
     val currentRoute = stack.last()
 
-    BackHandler(enabled = stack.size > 1 || currentTab != BottomTab.Today) {
-        if (stack.size > 1) {
-            pop()
-        } else {
-            currentTab = BottomTab.Today
+    // Predictive back with progress scale/offset and unsaved-form guard (Item 12).
+    PredictiveBackHandler(enabled = stack.size > 1 || currentTab != BottomTab.Today) { events ->
+        try {
+            events.collect { event: BackEventCompat ->
+                backProgress = if (animationsOn) event.progress else 0f
+            }
+            backProgress = 0f
+            if (stack.size > 1) {
+                pop()
+            } else {
+                currentTab = BottomTab.Today
+            }
+        } catch (_: CancellationException) {
+            backProgress = 0f
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(1f)) {
-            stateHolder.SaveableStateProvider(key = "${currentTab.name}_${currentRoute.key}") {
-                when (currentRoute) {
-                    Route.HomeToday -> Screen02HomeToday(
-                        planItems = planItems.map { Triple(it.title, it.homeSubtitle, "Planned") },
-                        hasUnreadNotifications = unreadNotificationsCount > 0,
-                        onCheckInClick = { push(Route.LocationConsent) },
-                        onCheckOutClick = { push(Route.CheckOutHours) },
-                        onBellClick = { push(Route.Notifications) },
-                        onAvatarClick = { switchTab(BottomTab.More) },
-                        onPlanClick = { switchTab(BottomTab.Plan) },
-                        onPlacesClick = { push(Route.Places) },
-                        onAttendanceClick = { push(Route.AttendanceCalendar) },
-                        onWeekClick = { push(Route.PlanVsActual) },
-                        onPlanItemClick = { push(Route.WorkLogEntry) }
-                    )
-
-                    Route.CheckInSelfie -> Screen03CheckInSelfie(
-                        onClose = { pop() },
-                        onShutterClick = { push(Route.CheckInConfirmed) }
-                    )
-
-                    Route.CheckOutHours -> Screen04CheckOutHours(
-                        onBack = { pop() },
-                        onCheckOut = { pop() },
-                        onOutsideClick = { push(Route.CheckInOutsideReason) }
-                    )
-
-                    Route.DailyPlan -> Screen05DailyPlan(
-                        planItems = planItems,
-                        hasUnreadNotifications = unreadNotificationsCount > 0,
-                        onAddPlanItem = { push(Route.AddPlanItem) },
-                        onPlanItemClick = { push(Route.WorkLogEntry) },
-                        onBellClick = { push(Route.Notifications) },
-                        onAvatarClick = { switchTab(BottomTab.More) }
-                    )
-
-                    Route.WorkLogList -> Screen06WorkLogList(
-                        hasUnreadNotifications = unreadNotificationsCount > 0,
-                        onNewWorkLog = { push(Route.WorkLogEntry) },
-                        onReviewQueueClick = { push(Route.ReviewQueue) },
-                        onMeetingClick = { push(Route.FieldMeeting) },
-                        onBellClick = { push(Route.Notifications) },
-                        onAvatarClick = { switchTab(BottomTab.More) }
-                    )
-
-                    Route.WorkLogEntry -> Screen07WorkLogEntry(
-                        onBack = { pop() },
-                        onCameraClick = { push(Route.PhotoCapture) },
-                        onSubmit = { pop() },
-                        onPlanItemClick = { switchTab(BottomTab.Plan) },
-                        onResultClick = { push(Route.FieldMeeting) }
-                    )
-
-                    Route.AttendanceCalendar -> Screen08AttendanceCalendar(
-                        onBellClick = { push(Route.Notifications) },
-                        onAvatarClick = { switchTab(BottomTab.More) },
-                        onLeaveClick = { push(Route.LeaveList) },
-                        onReportClick = { push(Route.Reports) },
-                        onDayDetailClick = { push(Route.AttendanceDayDetail) }
-                    )
-
-                    Route.LiveLocationMyDay -> Screen09LiveLocationMyDay(
-                        onBack = { pop() }
-                    )
-
-                    Route.TeamOnMap -> Screen10TeamOnMap(
-                        onTeammateClick = { push(Route.LiveLocationMyDay) }
-                    )
-
-                    Route.ManagerReview -> Screen11ManagerReview(
-                        onBack = { pop() },
-                        onReturn = { pop() },
-                        onApprove = { pop() }
-                    )
-
-                    Route.Reports -> Screen12Reports(
-                        onAvatarClick = { switchTab(BottomTab.More) },
-                        onExportClick = {}
-                    )
-
-                    Route.LeaveRequest -> Screen13LeaveRequest(
-                        onBack = { pop() },
-                        onSendRequest = { pop() }
-                    )
-
-                    Route.ProfileSettings -> Screen14ProfileSettings(
-                        onBellClick = { push(Route.Notifications) },
-                        onTrackingPrivacyClick = { push(Route.LocationConsent) },
-                        onPendingUploadsClick = { push(Route.OfflineQueue) },
-                        onNotificationsClick = { push(Route.Notifications) },
-                        onChangePasswordClick = { authRoute = Route.SignInPassword },
-                        onSignOutClick = { authRoute = Route.OtpLogin }
-                    )
-
-                    Route.CheckInOutsideReason -> Screen15CheckInOutsideReason(
-                        onConfirmOutside = { push(Route.CheckInConfirmed) },
-                        onCancel = { pop() }
-                    )
-
-                    Route.CheckInConfirmed -> Screen16CheckInConfirmed(
-                        onStartDay = {
-                            resetToHome()
-                        },
-                        onReviewPlan = {
-                            pop()
-                            switchTab(BottomTab.Plan)
-                        }
-                    )
-
-                    Route.PhotoCapture -> Screen17PhotoCapture(
-                        onClose = { pop() },
-                        onShutterClick = { pop() }
-                    )
-
-                    Route.LocationConsent -> Screen18LocationConsent(
-                        onAllow = { push(Route.CheckInSelfie) },
-                        onNotNow = { pop() }
-                    )
-
-                    Route.AddPlanItem -> Screen20AddPlanItem(
-                        selectedPlaceName = selectedPlanPlaceName,
-                        selectedPlaceSubtitle = selectedPlanPlaceSubtitle,
-                        onBack = { pop() },
-                        onChangePlace = { push(Route.Places) },
-                        onSave = { title, placeName, plannedTime, estimate, note ->
-                            val hour = plannedTime.substringBefore(":").toIntOrNull()
-                            val isMorning = hour != null && hour < 12
-                            val homeSubtitle = listOf(plannedTime, placeName)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · ")
-                            val planSubtitle = listOf(plannedTime, placeName, estimate)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · ")
-                            syncCreatePlanItem(
-                                PlanItemUi(
-                                    title = title,
-                                    subtitle = planSubtitle,
-                                    homeSubtitle = homeSubtitle,
-                                    status = "Planned",
-                                    isMorning = isMorning,
-                                    note = note
-                                )
-                            )
-                            pop()
-                        }
-                    )
-
-                    Route.FieldMeeting -> Screen21FieldMeeting(
-                        onBack = { pop() },
-                        onSave = { pop() }
-                    )
-
-                    Route.Places -> Screen22Places(
-                        assignedPlaces = assignedPlaces,
-                        taggedPlaces = taggedPlaces,
-                        hasUnreadNotifications = unreadNotificationsCount > 0,
-                        onBellClick = { push(Route.Notifications) },
-                        onAvatarClick = { switchTab(BottomTab.More) },
-                        onPlaceClick = { place ->
-                            if (stack.size >= 2 && stack[stack.lastIndex - 1] == Route.AddPlanItem) {
-                                selectedPlanPlaceName = place.name
-                                selectedPlanPlaceSubtitle = place.subtitle
-                            }
-                            pop()
-                        },
-                        onTagPlaceClick = { push(Route.TagPlace) }
-                    )
-
-                    Route.TagPlace -> Screen23TagPlace(
-                        onSave = { name, type ->
-                            syncCreatePlace(
-                                PlaceItemUi(
-                                    name = name,
-                                    type = type,
-                                    subtitle = "$type · tagged today",
-                                    icon = AppIcons.Plus,
-                                    tone = PillTone.Amber
-                                )
-                            )
-                            pop()
-                        },
-                        onCancel = { pop() }
-                    )
-
-                    Route.AttendanceDayDetail -> Screen24AttendanceDayDetail(
-                        onBack = { pop() },
-                        onPhotosClick = { push(Route.PhotoCapture) }
-                    )
-
-                    Route.LeaveList -> Screen25LeaveList(
-                        onBellClick = { push(Route.Notifications) },
-                        onAvatarClick = { switchTab(BottomTab.More) },
-                        onApplyLeave = { push(Route.LeaveRequest) }
-                    )
-
-                    Route.ReviewQueue -> Screen26ReviewQueue(
-                        onAvatarClick = { switchTab(BottomTab.More) },
-                        onItemClick = { push(Route.ManagerReview) }
-                    )
-
-                    Route.PlanVsActual -> Screen27PlanVsActual(
-                        onBellClick = { push(Route.Notifications) },
-                        onAvatarClick = { switchTab(BottomTab.More) },
-                        onReportClick = { push(Route.Reports) }
-                    )
-
-                    Route.Notifications -> Screen28Notifications(
-                        unreadCount = unreadNotificationsCount,
-                        onMarkAllRead = { syncMarkAllNotificationsRead() }
-                    )
-
-                    Route.OfflineQueue -> Screen29OfflineQueue(
-                        onBack = { pop() },
-                        onRetryUpload = {}
-                    )
-
-                    Route.OtpLogin, Route.SignInPassword -> {}
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            containerColor = FieldWorkTheme.colors.surface,
+            title = { Text("Discard changes?", style = FieldWorkTheme.type.rowTitle) },
+            text = { Text("Unsaved input will be lost.", style = FieldWorkTheme.type.support) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscardDialog = false
+                    popImmediate()
+                }) {
+                    Text("Discard", color = FieldWorkTheme.colors.error)
                 }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) {
+                    Text("Keep editing", color = FieldWorkTheme.colors.accent)
+                }
+            }
+        )
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        val s = 1f - (backProgress * 0.04f)
+                        scaleX = s
+                        scaleY = s
+                        translationX = backProgress * 24f
+                    }
+            ) {
+                AnimatedContent(
+                    targetState = currentRoute,
+                    transitionSpec = {
+                        (fadeIn(SumagoMotion.standardSpec(animationsOn)) +
+                            slideInHorizontally(SumagoMotion.standardSpec(animationsOn)) { slidePx }) togetherWith
+                            (fadeOut(SumagoMotion.exitSpec(animationsOn)) +
+                                slideOutHorizontally(SumagoMotion.exitSpec(animationsOn)) { -slidePx })
+                    },
+                    label = "route"
+                ) { route ->
+                    stateHolder.SaveableStateProvider(key = "${currentTab.name}_${route.key}") {
+                        when (route) {
+                            Route.HomeToday -> Screen02HomeToday(
+                                planItems = plans,
+                                weekHoursLabel = formatHoursLabel(
+                                    attendanceHours.filterKeys {
+                                        runCatching { LocalDate.parse(it) }.getOrNull()?.let { d ->
+                                            !d.isBefore(LocalDate.now().minusDays(6))
+                                        } ?: false
+                                    }.values.filterNotNull().sum()
+                                ),
+                                weekDaysLabel = attendanceHours.keys.count {
+                                    runCatching { LocalDate.parse(it) }.getOrNull()?.let { d ->
+                                        !d.isBefore(LocalDate.now().minusDays(6))
+                                    } ?: false
+                                }.toString() + "/7 days",
+                                isLoading = isRefreshing,
+                                hasUnreadNotifications = unreadCount > 0,
+                                headerSubtitle = homeSubtitle(session),
+                                checkInLabel = checkInStatusLabel(session),
+                                siteLabel = session?.siteName,
+                                siteSubtitle = formatSiteDistance(session),
+                                siteRadiusM = session?.siteRadiusM,
+                                checkInTime = formatClock(session?.checkInAt),
+                                checkOutTime = formatClock(session?.checkOutAt),
+                                hoursLabel = formatDuration(session?.checkInAt, session?.checkOutAt),
+                                hoursBars = weekHoursBars(attendanceHours),
+                                weekBars = weekPresentBars(attendanceDates),
+                                presentFraction = monthPresentFraction(attendanceDates),
+                                presentPercentLabel = monthPresentFraction(attendanceDates)
+                                    ?.let { "${(it * 100).toInt()}%" },
+                                casualLeaveLeft = session?.casualLeft,
+                                casualLeaveTotal = session?.casualTotal,
+                                avatarInitials = avatarInitials,
+                                onCheckInClick = { push(Route.LocationConsent) },
+                                onCheckOutClick = { push(Route.CheckOutHours) },
+                                onBellClick = { push(Route.Notifications) },
+                                onAvatarClick = { switchTab(BottomTab.More) },
+                                onPlanClick = { switchTab(BottomTab.Plan) },
+                                onPlacesClick = { push(Route.Places) },
+                                // Attendance lives under More in the product, so the tab bar
+                                // follows the screen instead of staying on Today.
+                                onAttendanceClick = {
+                                    switchTab(BottomTab.More)
+                                    push(Route.AttendanceCalendar)
+                                },
+                                onLeaveClick = { push(Route.LeaveList) },
+                                onPlanItemClick = { push(Route.WorkLogEntry) }
+                            )
+
+                            Route.CheckInSelfie -> Screen03CheckInSelfie(
+                                siteName = session?.siteName,
+                                siteDistance = formatSiteDistance(session),
+                                distanceMetres = session?.checkInDistanceM,
+                                radiusMetres = session?.siteRadiusM,
+                                onClose = { pop() },
+                                onSelfieReady = { file ->
+                                    scope.launch {
+                                        val f = deviceFix
+                                        if (f == null) {
+                                            snackbarHostState.showSnackbar("No location fix yet. Move into the open and try again.")
+                                        } else {
+                                            val upload = com.sumago.fieldwork.data.FieldWrites.uploadSelfie(file)
+                                            val path = upload.getOrNull()
+                                            if (path == null) {
+                                                snackbarHostState.showSnackbar(
+                                                    "Could not upload the photo: " + (upload.exceptionOrNull()?.message ?: "unknown error")
+                                                )
+                                            } else {
+                                                val res = com.sumago.fieldwork.data.FieldWrites.checkIn(
+                                                    latitude = f.latitude,
+                                                    longitude = f.longitude,
+                                                    accuracyM = f.accuracyM.toDouble(),
+                                                    photoPath = path,
+                                                    outsideReason = null
+                                                )
+                                                if (res.isSuccess) {
+                                                    Session.refresh()
+                                                    com.sumago.fieldwork.data.LocationTrackingService
+                                                        .start(appContext)
+                                                    push(Route.CheckInConfirmed)
+                                                } else {
+                                                    snackbarHostState.showSnackbar(writeError(res.exceptionOrNull()))
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                onOutsideAction = { push(Route.CheckInOutsideReason) }
+                            )
+
+                            Route.CheckOutHours -> Screen04CheckOutHours(
+                                workDate = formatWorkDate(session?.workDate) ?: LocalDate.now()
+                                    .format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.US)),
+                                siteName = session?.siteName,
+                                checkInTime = formatClock(session?.checkInAt),
+                                checkOutTime = formatClock(session?.checkOutAt),
+                                hoursLabel = formatHoursLabel(
+                                    attendanceHours[session?.workDate ?: LocalDate.now().toString()]
+                                ) ?: formatDuration(session?.checkInAt, session?.checkOutAt),
+                                planDoneCount = plans.count { it.status == "Done" },
+                                planTotalCount = plans.size,
+                                logsSubmitted = workLogRows.count { it.startedAt?.take(10) == LocalDate.now().toString() },
+                                onBack = { pop() },
+                                onCheckOut = {
+                                    scope.launch {
+                                        val f = deviceFix
+                                        if (f == null) {
+                                            snackbarHostState.showSnackbar("No location fix yet. Move into the open and try again.")
+                                        } else {
+                                            val res = com.sumago.fieldwork.data.FieldWrites.checkOut(
+                                                latitude = f.latitude,
+                                                longitude = f.longitude,
+                                                accuracyM = f.accuracyM.toDouble()
+                                            )
+                                            if (res.isSuccess) {
+                                                com.sumago.fieldwork.data.LocationTrackingService
+                                                    .stop(appContext)
+                                                Session.refresh()
+                                                pop()
+                                            } else {
+                                                snackbarHostState.showSnackbar(writeError(res.exceptionOrNull()))
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+
+                            Route.DailyPlan -> Screen05DailyPlan(
+                                planItems = plans,
+                                isLoading = isRefreshing,
+                                workDate = formatWorkDate(session?.workDate),
+                                hasUnreadNotifications = unreadCount > 0,
+                                avatarInitials = avatarInitials,
+                                onAddPlanItem = { push(Route.AddPlanItem) },
+                                onPlanItemClick = { push(Route.WorkLogEntry) },
+                                onDeletePlanItem = { row ->
+                                    // Soft-delete with 6s Undo snackbar (Item 5).
+                                    FieldRepository.softDeletePlan(row.id)
+                                    scope.launch {
+                                        val res = snackbarHostState.showSnackbar(
+                                            message = "Removed ${row.title}",
+                                            actionLabel = "Undo",
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (res == SnackbarResult.ActionPerformed) {
+                                            FieldRepository.undoDeletePlan(row.id)
+                                        }
+                                    }
+                                },
+                                onBellClick = { push(Route.Notifications) },
+                                onAvatarClick = { switchTab(BottomTab.More) }
+                            )
+
+                            Route.WorkLogList -> Screen06WorkLogList(
+                                entries = workLogRows.map { row ->
+                                    WorkLogEntryUi(
+                                        id = row.id,
+                                        title = row.title,
+                                        status = row.status.replaceFirstChar { it.uppercaseChar() },
+                                        timeRange = listOfNotNull(
+                                            formatClock(row.startedAt),
+                                            formatClock(row.endedAt)
+                                        ).joinToString(" – "),
+                                        place = null,
+                                        body = row.body,
+                                        photoCount = 0,
+                                        footerLeft = if (row.planItemId != null) "Linked to plan" else null,
+                                        reviewerNote = row.reviewNote
+                                    )
+                                },
+                                workDate = formatWorkDate(session?.workDate),
+                                isLoading = isRefreshing,
+                                hasUnreadNotifications = unreadCount > 0,
+                                avatarInitials = avatarInitials,
+                                onNewWorkLog = { push(Route.WorkLogEntry) },
+                                onReviewQueueClick = { push(Route.ReviewQueue) },
+                                showReviewQueue = !session?.role.isNullOrBlank() && !session.role.equals("employee", ignoreCase = true),
+                                onBellClick = { push(Route.Notifications) },
+                                onAvatarClick = { switchTab(BottomTab.More) }
+                            )
+
+                            Route.WorkLogEntry -> Screen07WorkLogEntry(
+                                planItems = plans,
+                                managerName = session?.managerName,
+                                onDirtyChange = { unsavedDirty = it },
+                                onBack = { pop() },
+                                onSubmit = {
+                                    FieldRepository.enqueue("work_log", "Work log entry")
+                                    unsavedDirty = false
+                                    popImmediate()
+                                }
+                            )
+
+                            Route.AttendanceCalendar -> Screen08AttendanceCalendar(
+                                workDate = formatWorkDate(session?.workDate),
+                                checkInTime = formatClock(session?.checkInAt),
+                                checkOutTime = formatClock(session?.checkOutAt),
+                                hoursLabel = formatHoursLabel(
+                                    attendanceHours[session?.workDate ?: LocalDate.now().toString()]
+                                ) ?: formatDuration(session?.checkInAt, session?.checkOutAt),
+                                presentDays = attendanceDates.count {
+                                    it.startsWith(LocalDate.now().toString().take(7))
+                                },
+                                dayStatus = attendanceStatus,
+                                isLoading = isRefreshing,
+                                hasUnreadNotifications = unreadCount > 0,
+                                avatarInitials = avatarInitials,
+                                onBellClick = { push(Route.Notifications) },
+                                onAvatarClick = { switchTab(BottomTab.More) },
+                                onLeaveClick = { push(Route.LeaveList) },
+                                onReportClick = { push(Route.Reports) },
+                                onDayDetailClick = { push(Route.AttendanceDayDetail) }
+                            )
+
+                            Route.LiveLocationMyDay -> Screen09LiveLocationMyDay(
+                                checkInTime = formatClock(session?.checkInAt),
+                                siteName = session?.siteName,
+                                siteLat = session?.siteLat,
+                                siteLon = session?.siteLon,
+                                onBack = { pop() }
+                            )
+
+                            Route.TeamOnMap -> Screen10TeamOnMap(
+                                onTeammateClick = { push(Route.LiveLocationMyDay) },
+                                points = teamPoints.filter { it.lat != null && it.lon != null }.map {
+                                    com.sumago.fieldwork.ui.components.MapPoint(
+                                        id = it.id,
+                                        latitude = it.lat!!,
+                                        longitude = it.lon!!,
+                                        label = it.name
+                                    )
+                                },
+                                updatedLabel = teamPoints.mapNotNull { it.lastSeen }.maxOrNull()
+                            )
+
+                            Route.ManagerReview -> Screen11ManagerReview(
+                                personName = selectedReview?.employeeName,
+                                workDateLabel = selectedReview?.workDate?.let { d ->
+                                    runCatching {
+                                        java.time.LocalDate.parse(d).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+                                    }.getOrNull()
+                                },
+                                reviewNote = selectedReview?.reviewNote,
+                                reviewedAtLabel = selectedReview?.reviewedAt?.let { iso ->
+                                    runCatching {
+                                        java.time.OffsetDateTime.parse(iso)
+                                            .atZoneSameInstant(java.time.ZoneId.systemDefault())
+                                            .format(java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm"))
+                                    }.getOrNull()
+                                }?.let { "Reviewed " + it },
+                                workLogCount = if (selectedReview != null) 1 else 0,
+                                submissionIndex = submissionIndex,
+                                submissionTotal = submissionTotal,
+                                hoursLabel = hoursBetween(selectedReview?.startedAt, selectedReview?.endedAt),
+                                status = selectedReview?.status?.replaceFirstChar { it.uppercaseChar() } ?: "Submitted",
+                                timeRange = selectedReview?.let { r ->
+                                    listOfNotNull(formatClock(r.startedAt), formatClock(r.endedAt)).joinToString(" - ")
+                                },
+                                logs = selectedReview?.let { r ->
+                                    listOf(
+                                        com.sumago.fieldwork.ui.screens.ReviewLogUi(
+                                            id = r.workLogId,
+                                            title = r.title ?: "",
+                                            timeRange = listOfNotNull(formatClock(r.startedAt), formatClock(r.endedAt)).joinToString(" - "),
+                                            body = r.body,
+                                            photoCount = 0
+                                        )
+                                    )
+                                } ?: emptyList(),
+                                onBack = { pop() },
+                                onReturn = { note ->
+                                    val logId = selectedReview?.workLogId
+                                    if (logId == null) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("There is no work log to review yet.")
+                                        }
+                                    } else {
+                                        scope.launch {
+                                            val res = com.sumago.fieldwork.data.FieldWrites.reviewWorkLog(logId, "returned", note)
+                                            if (res.isSuccess) {
+                                                FieldRepository.refreshWorkLogs()
+                                                FieldRepository.refreshReviewQueue()
+                                                FieldRepository.refreshReviewQueue()
+                                                pop()
+                                            } else {
+                                                snackbarHostState.showSnackbar(
+                                                    "Could not return: " + (res.exceptionOrNull()?.message ?: "unknown error")
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                onApprove = { note ->
+                                    val logId = selectedReview?.workLogId
+                                    if (logId == null) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("There is no work log to review yet.")
+                                        }
+                                    } else {
+                                        scope.launch {
+                                            val res = com.sumago.fieldwork.data.FieldWrites.reviewWorkLog(logId, "approved", note)
+                                            if (res.isSuccess) {
+                                                FieldRepository.refreshWorkLogs()
+                                                FieldRepository.refreshReviewQueue()
+                                                FieldRepository.refreshReviewQueue()
+                                                pop()
+                                            } else {
+                                                snackbarHostState.showSnackbar(
+                                                    "Could not approve: " + (res.exceptionOrNull()?.message ?: "unknown error")
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+
+                            Route.Reports -> Screen12Reports(
+                                isLoading = isRefreshing,
+                                avatarInitials = avatarInitials,
+                                onAvatarClick = { switchTab(BottomTab.More) },
+                                onExportClick = {
+                                    scope.launch {
+                                        val res = com.sumago.fieldwork.data.ReportExport
+                                            .writeXlsx(appContext)
+                                        val out = res.getOrNull()
+                                        if (out == null) {
+                                            snackbarHostState.showSnackbar(
+                                                "Could not build the report: " +
+                                                    (res.exceptionOrNull()?.message ?: "unknown error")
+                                            )
+                                        } else {
+                                            snackbarHostState.showSnackbar(
+                                                "Report saved: " + out.file.absolutePath +
+                                                    " (" + out.attendanceRows + " attendance rows, " +
+                                                    out.workLogRows + " work logs)"
+                                            )
+                                            // Hand the file out of the app: the document says
+                                            // download as Excel, so the sheet has to be able to
+                                            // leave the phone.
+                                            runCatching {
+                                                val uri = androidx.core.content.FileProvider.getUriForFile(
+                                                    appContext,
+                                                    appContext.packageName + ".fileprovider",
+                                                    out.file
+                                                )
+                                                val send = android.content.Intent(
+                                                    android.content.Intent.ACTION_SEND
+                                                ).apply {
+                                                    type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                                    putExtra(
+                                                        android.content.Intent.EXTRA_SUBJECT,
+                                                        "Sumago Field Work report"
+                                                    )
+                                                    addFlags(
+                                                        android.content.Intent
+                                                            .FLAG_GRANT_READ_URI_PERMISSION
+                                                    )
+                                                }
+                                                appContext.startActivity(
+                                                    android.content.Intent.createChooser(
+                                                        send,
+                                                        "Send the report"
+                                                    ).addFlags(
+                                                        android.content.Intent
+                                                            .FLAG_ACTIVITY_NEW_TASK
+                                                    )
+                                                )
+                                            }.onFailure {
+                                                snackbarHostState.showSnackbar(
+                                                    "Could not open the share sheet: " +
+                                                        (it.message ?: "unknown error")
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                rangeLabel = attendanceRangeLabel(attendanceDates)
+                            )
+
+                            Route.LeaveRequest -> Screen13LeaveRequest(
+                                casualLeft = session?.casualLeft,
+                                casualTotal = session?.casualTotal,
+                                onBack = { pop() },
+                                onSubmit = { pop() }
+                            )
+
+                            Route.ProfileSettings -> Screen14ProfileSettings(
+                                session = session,
+                                lastSync = Session.lastSync,
+                                pendingCount = queuedActions.size,
+                                onBellClick = { push(Route.Notifications) },
+                                onTrackingPrivacyClick = { push(Route.LocationConsent) },
+                                onPendingUploadsClick = { push(Route.OfflineQueue) },
+                                onNotificationsClick = { push(Route.Notifications) },
+                                onChangePasswordClick = { authRoute = Route.SignInPassword },
+                                onSignOutClick = {
+                                    scope.launch { Session.signOut() }
+                                    authRoute = Route.SignInPassword
+                                }
+                            )
+
+                            Route.CheckInOutsideReason -> Screen15CheckInOutsideReason(
+                                distanceLabel = formatSiteMetres(session),
+                                onConfirmOutside = {
+                                    scope.launch {
+                                        val f = deviceFix
+                                        if (f == null) {
+                                            snackbarHostState.showSnackbar("No location fix yet. Move into the open and try again.")
+                                        } else {
+                                            val res = com.sumago.fieldwork.data.FieldWrites.checkIn(
+                                                latitude = f.latitude,
+                                                longitude = f.longitude,
+                                                accuracyM = f.accuracyM.toDouble(),
+                                                photoPath = "",
+                                                outsideReason = "Outside site radius"
+                                            )
+                                            if (res.isSuccess) {
+                                                Session.refresh()
+                                                com.sumago.fieldwork.data.LocationTrackingService
+                                                    .start(appContext)
+                                                push(Route.CheckInConfirmed)
+                                            } else {
+                                                snackbarHostState.showSnackbar(writeError(res.exceptionOrNull()))
+                                            }
+                                        }
+                                    }
+                                },
+                                onCancel = { pop() }
+                            )
+
+                            Route.CheckInConfirmed -> Screen16CheckInConfirmed(
+                                workDate = formatWorkDate(session?.workDate),
+                                siteName = session?.siteName,
+                                checkInTime = formatClock(session?.checkInAt),
+                                distanceLabel = formatSiteDistance(session),
+                                nextPlanItem = plans.firstOrNull(),
+                                onStartDay = { resetToHome() },
+                                onReviewPlan = {
+                                    pop()
+                                    switchTab(BottomTab.Plan)
+                                }
+                            )
+
+                            Route.PhotoCapture -> Screen17PhotoCapture(
+                                siteName = session?.siteName,
+                                onClose = { pop() },
+                                onPhotoReady = { file ->
+                                    scope.launch {
+                                        val logId = reviewLogId
+                                        if (logId == null) {
+                                            snackbarHostState.showSnackbar(
+                                                "Save a work log first: a photo has to belong to one."
+                                            )
+                                        } else {
+                                            val up = com.sumago.fieldwork.data.FieldWrites
+                                                .uploadSelfie(file)
+                                            val path = up.getOrNull()
+                                            if (path == null) {
+                                                snackbarHostState.showSnackbar(
+                                                    "Photo upload failed: " +
+                                                        (up.exceptionOrNull()?.message ?: "unknown error")
+                                                )
+                                            } else {
+                                                val lat = deviceFix?.latitude
+                                                val lon = deviceFix?.longitude
+                                                val res = com.sumago.fieldwork.data.FieldWrites
+                                                    .saveWorkLogPhoto(
+                                                        workLogId = logId,
+                                                        storagePath = path,
+                                                        lat = lat,
+                                                        lon = lon,
+                                                        takenAt = java.time.OffsetDateTime.now().toString()
+                                                    )
+                                                if (res.isSuccess) {
+                                                    pop()
+                                                } else {
+                                                    snackbarHostState.showSnackbar(
+                                                        "Photo saved to storage but the record failed: " +
+                                                            (res.exceptionOrNull()?.message ?: "unknown error")
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                onCaptureFailed = { msg ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Camera: " + msg)
+                                    }
+                                }
+                            )
+
+                            Route.LocationConsent -> Screen18LocationConsent(
+                                onAllow = { push(Route.CheckInSelfie) },
+                                onNotNow = { pop() }
+                            )
+
+                            Route.AddPlanItem -> Screen20AddPlanItem(
+                                selectedPlaceName = session?.siteName,
+                                siteDistanceLabel = formatSiteMetres(session)?.replace(" from site", " away"),
+                                siteLat = session?.siteLat,
+                                siteLon = session?.siteLon,
+                                onDirtyChange = { unsavedDirty = it },
+                                onBack = { pop() },
+                                onChangePlace = { push(Route.Places) },
+                                onSave = { title, note ->
+                                    scope.launch {
+                                        val res = com.sumago.fieldwork.data.FieldWrites.savePlanItem(
+                                            title = if (note.isBlank()) title else title + " — " + note,
+                                            workDate = session?.workDate
+                                        )
+                                        if (res.isSuccess) {
+                                            FieldRepository.refreshPlans()
+                                            unsavedDirty = false
+                                            popImmediate()
+                                        } else {
+                                            snackbarHostState.showSnackbar(
+                                                "Could not save: " + (res.exceptionOrNull()?.message ?: "unknown error")
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+
+                            Route.FieldMeeting -> Screen21FieldMeeting(
+                                onBack = { pop() },
+                                onSave = { peopleMet, placeText, topicsText, decisionsText, followUpText ->
+                                    // meeting_notes carries the whole record, structured; body keeps
+                                    // what came out of the meeting.
+                                    val meetingNotes = buildString {
+                                        appendLine(
+                                            "People met: " +
+                                                if (peopleMet.isEmpty()) "none recorded"
+                                                else peopleMet.joinToString(", ")
+                                        )
+                                        appendLine("Place: " + placeText.ifBlank { "not recorded" })
+                                        appendLine("Topics: " + topicsText.ifBlank { "not recorded" })
+                                        appendLine("Decisions: " + decisionsText.ifBlank { "not recorded" })
+                                        append("Next follow-up: " + followUpText.ifBlank { "not recorded" })
+                                    }
+                                    scope.launch {
+                                        val res = com.sumago.fieldwork.data.FieldWrites.saveWorkLog(
+                                            title = topicsText.ifBlank { "Field meeting" },
+                                            body = decisionsText,
+                                            meetingNotes = meetingNotes
+                                        )
+                                        if (res.isSuccess) {
+                                            pop()
+                                        } else {
+                                            snackbarHostState.showSnackbar(
+                                                "Could not save: " + (res.exceptionOrNull()?.message ?: "unknown error")
+                                            )
+                                        }
+                                    }
+                                },
+                                selectedPlaceName = session?.siteName,
+                                siteDistanceLabel = formatSiteMetres(session)?.replace(" from site", " away"),
+                                siteLat = session?.siteLat,
+                                siteLon = session?.siteLon
+                            )
+
+                            Route.Places -> Screen22Places(
+                                onBack = { pop() },
+                                assignedCount = places.count { it.type == "client" },
+                                taggedCount = places.count { it.type != "client" },
+                                places = places.filter { it.type == "client" }.map {
+                                    PlaceRowUi(
+                                        id = it.id,
+                                        name = it.name,
+                                        meta = it.createdAt?.take(10) ?: "",
+                                        tone = 0
+                                    )
+                                },
+                                recent = places.filter { it.type != "client" }.map {
+                                    PlaceRowUi(
+                                        id = it.id,
+                                        name = it.name,
+                                        meta = it.createdAt?.take(10) ?: "",
+                                        tone = 2,
+                                        recent = true
+                                    )
+                                },
+                                avatarInitials = avatarInitials,
+                                onPlaceClick = { pop() },
+                                onTagPlace = { push(Route.TagPlace) }
+                            )
+
+                            Route.TagPlace -> Screen23TagPlace(
+                                onSave = { placeName, lat, lon, kind ->
+                                    scope.launch {
+                                        val res = com.sumago.fieldwork.data.FieldWrites.savePlace(
+                                            name = placeName,
+                                            latitude = lat,
+                                            longitude = lon,
+                                            type = kind.lowercase()
+                                        )
+                                        if (res.isSuccess) {
+                                            pop()
+                                        } else {
+                                            snackbarHostState.showSnackbar(
+                                                "Could not save place: " + (res.exceptionOrNull()?.message ?: "unknown error")
+                                            )
+                                        }
+                                    }
+                                },
+                                onCancel = { pop() },
+                                siteLat = session?.siteLat,
+                                siteLon = session?.siteLon,
+                                siteName = session?.siteName
+                            )
+
+                            Route.AttendanceDayDetail -> Screen24AttendanceDayDetail(
+                                onBack = { pop() },
+                                dateLabel = formatWorkDate(session?.workDate),
+                                status = checkInStatusLabel(session),
+                                rows = listOfNotNull(
+                                    formatClock(session?.checkInAt)?.let {
+                                        DayDetailRowUi("Check-in", session?.siteName ?: "", it)
+                                    },
+                                    formatClock(session?.checkOutAt)?.let {
+                                        DayDetailRowUi("Check-out", session?.siteName ?: "", it)
+                                    },
+                                    formatDuration(session?.checkInAt, session?.checkOutAt)?.let {
+                                        DayDetailRowUi("Hours worked", "", it)
+                                    }
+                                )
+                            )
+
+                            Route.LeaveList -> Screen25LeaveList(
+                                onBack = { pop() },
+                                casualLeft = session?.casualLeft,
+                                casualTotal = session?.casualTotal,
+                                avatarInitials = avatarInitials,
+                                onApplyLeave = { push(Route.LeaveRequest) }
+                            )
+
+                            Route.ReviewQueue -> Screen26ReviewQueue(
+                                isLoading = isRefreshing,
+                                avatarInitials = avatarInitials,
+                                onAvatarClick = { switchTab(BottomTab.More) },
+                                onItemClick = { id -> reviewLogIdState.value = id; push(Route.ManagerReview) },
+                                emptySubtitle = if (reviewQueueError != null) "Could not load the review queue" else null,
+                                queue = reviewQueueRows
+                                    .filter { it.status == "submitted" || it.status == "returned" }
+                                    .map { r -> reviewQueueRowUi(r, "Submitted") },
+                                reviewed = reviewQueueRows
+                                    .filter { r ->
+                                        r.status == "approved" && r.reviewedAt?.let { iso ->
+                                            runCatching {
+                                                java.time.OffsetDateTime.parse(iso)
+                                                    .atZoneSameInstant(java.time.ZoneId.systemDefault())
+                                                    .toLocalDate() == java.time.LocalDate.now()
+                                            }.getOrDefault(false)
+                                        } == true
+                                    }
+                                    .map { r -> reviewQueueRowUi(r, "Approved") }
+                            )
+
+
+                            Route.PlanVsActual -> Screen27PlanVsActual(
+                                planItems = plans,
+                                workDate = formatWorkDate(session?.workDate),
+                                isLoading = isRefreshing,
+                                hasUnreadNotifications = unreadCount > 0,
+                                avatarInitials = avatarInitials,
+                                onBellClick = { push(Route.Notifications) },
+                                onAvatarClick = { switchTab(BottomTab.More) },
+                                onReportClick = { push(Route.Reports) }
+                            )
+
+                            Route.Notifications -> {
+                                val todayLocal = java.time.LocalDate.now()
+                                fun rowDate(iso: String?): java.time.LocalDate? = runCatching {
+                                    java.time.OffsetDateTime.parse(iso)
+                                        .atZoneSameInstant(java.time.ZoneId.systemDefault())
+                                        .toLocalDate()
+                                }.getOrNull()
+                                fun toUi(row: com.sumago.fieldwork.data.NotificationRow) =
+                                    com.sumago.fieldwork.ui.screens.NotificationRowUi(
+                                        id = row.id,
+                                        title = row.title,
+                                        body = row.body,
+                                        time = formatClock(row.createdAt) ?: "",
+                                        tone = if (row.kind == "work_log_reviewed") 0 else 3,
+                                        unread = row.readAt == null
+                                    )
+                                val todayRows = notificationRows.filter { rowDate(it.createdAt) == todayLocal }
+                                val earlierRows = notificationRows.filter { rowDate(it.createdAt) != todayLocal }
+                                Screen28Notifications(
+                                    unreadCount = unreadCount,
+                                    onBack = { pop() },
+                                    avatarInitials = avatarInitials,
+                                    today = todayRows.map { toUi(it) },
+                                    earlier = earlierRows.map { toUi(it) },
+                                    onMarkAllRead = {
+                                        val unreadIds = notificationRows.filter { it.readAt == null }.map { it.id }
+                                        if (unreadIds.isNotEmpty()) {
+                                            scope.launch {
+                                                val res = com.sumago.fieldwork.data.FieldWrites.markNotificationsRead(unreadIds)
+                                                if (res.isSuccess) {
+                                                    FieldRepository.refreshNotifications()
+                                                } else {
+                                                    snackbarHostState.showSnackbar(
+                                                        "Could not mark notifications read: " + writeError(res.exceptionOrNull())
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+
+                            Route.OfflineQueue -> Screen29OfflineQueue(
+                                lastSync = Session.lastSync,
+                                queuedActions = queuedActions,
+                                onBack = { pop() },
+                                onRetryUpload = {
+                                    scope.launch {
+                                        val flushed = FieldRepository.flushQueue()
+                                        FieldRepository.refreshPlans()
+                                        snackbarHostState.showSnackbar(
+                                            if (flushed == 0) "Nothing waiting to upload"
+                                            else "$flushed item(s) uploaded"
+                                        )
+                                    }
+                                }
+                            )
+
+                            Route.OtpLogin, Route.SignInPassword -> {}
+                        }
+                    }
+                }
+            }
+
+            if (currentRoute.showsBottomBar()) {
+                FieldWorkBottomBar(
+                    selectedTab = currentTab,
+                    onTabSelected = ::switchTab
+                )
             }
         }
 
-        if (currentRoute.showsBottomBar()) {
-            FieldWorkBottomBar(
-                selectedTab = currentTab,
-                onTabSelected = ::switchTab
-            )
-        }
+        SumagoSnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
+}
+
+// Sparkline inputs for 02. Every value comes from the attendance rows; nothing is assumed.
+private fun weekHoursBars(hours: Map<String, Double?>): List<Float> {
+    val today = java.time.LocalDate.now()
+    val series = (6 downTo 0).map { back ->
+        hours[today.minusDays(back.toLong()).toString()] ?: 0.0
+    }
+    val max = series.maxOrNull() ?: 0.0
+    return if (max <= 0.0) emptyList() else series.map { (it / max).toFloat() }
+}
+
+private fun weekPresentBars(dates: List<String>): List<Float> {
+    val today = java.time.LocalDate.now()
+    val present = dates.mapNotNull { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }.toSet()
+    return (6 downTo 0).map { back -> if (today.minusDays(back.toLong()) in present) 1f else 0f }
+}
+
+private fun monthPresentFraction(dates: List<String>): Float? {
+    if (dates.isEmpty()) return null
+    val today = java.time.LocalDate.now()
+    val start = today.withDayOfMonth(1)
+    val parsed = dates.mapNotNull { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+    val inMonth = parsed.count { !it.isBefore(start) && !it.isAfter(today) }
+    val elapsed = today.dayOfMonth
+    return if (elapsed <= 0) null else (inMonth.toFloat() / elapsed).coerceIn(0f, 1f)
+}
+
+/** "1h 00m" from a log's own timestamps; null when either end is missing. */
+private fun hoursBetween(startIso: String?, endIso: String?): String? {
+    if (startIso == null || endIso == null) return null
+    return runCatching {
+        val mins = java.time.Duration.between(
+            java.time.OffsetDateTime.parse(startIso),
+            java.time.OffsetDateTime.parse(endIso)
+        ).toMinutes()
+        if (mins <= 0) null else "%dh %02dm".format(mins / 60, mins % 60)
+    }.getOrNull()
+}
+
+/** One queue row as 26 draws it: name and initials from field_review_queue(), never invented. */
+private fun reviewQueueRowUi(r: com.sumago.fieldwork.data.FieldRepository.ReviewQueueEntry, statusLabel: String): com.sumago.fieldwork.ui.screens.ReviewQueueRowUi {
+    val name = r.employeeName ?: "Employee"
+    val initials = name.trim().split(" ").filter { it.isNotBlank() }.take(2).map { it.first().uppercaseChar() }.joinToString("")
+    return com.sumago.fieldwork.ui.screens.ReviewQueueRowUi(
+        id = r.workLogId,
+        initials = if (initials.isBlank()) "?" else initials,
+        name = name,
+        metaLine = formatClock(r.startedAt) ?: "",
+        title = r.title ?: "",
+        status = statusLabel,
+        avatarTone = if (statusLabel == "Approved") 1 else 0
+    )
 }

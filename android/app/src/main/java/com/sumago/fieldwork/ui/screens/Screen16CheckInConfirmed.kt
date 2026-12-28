@@ -1,8 +1,9 @@
 package com.sumago.fieldwork.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,184 +11,251 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.sumago.fieldwork.data.PlanRow
 import com.sumago.fieldwork.ui.components.AppIcons
-import com.sumago.fieldwork.ui.components.CardDivider
-import com.sumago.fieldwork.ui.components.IconTile
-import com.sumago.fieldwork.ui.components.PillTone
 import com.sumago.fieldwork.ui.components.PrimaryButton
-import com.sumago.fieldwork.ui.components.SecondaryButton
-import com.sumago.fieldwork.ui.components.StatusPill
-import com.sumago.fieldwork.ui.components.StyledMapCanvas
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
+/**
+ * 16 Check-in confirmed, rebuilt against 16-check-in-confirmed-light.png at 1170x2532 / 3x.
+ *
+ * Measured spacer table (mock px, /3 for dp), each label naming what the gap sits between:
+ *   close button      168..293   x 48..173    (42 dp circle, 16 dp from the left)
+ *   success circle    414..713   x 435..734   (100 dp mint circle, centred)
+ *   circle -> title   789..847   title ink h 59 = 24 sp bold
+ *   title -> meta     903..938   meta ink h 36, mono
+ *   meta -> pill row  1176..1259 pill row h 84 = 28 dp
+ *   pill row -> card  1344       (28 dp)
+ *   NEXT UP card      1344..1656 h 313 = 104 dp, x 60..1109
+ *   card -> footnote  1738..1774
+ *   CTA               2262..2429 h 168 = 56 dp, x 63..1106
+ */
 @Composable
 fun Screen16CheckInConfirmed(
+    workDate: String?,
+    siteName: String?,
+    checkInTime: String?,
+    distanceLabel: String?,
+    nextPlanItem: PlanRow?,
     onStartDay: () -> Unit,
-    onReviewPlan: () -> Unit
+    onReviewPlan: () -> Unit,
+    onClose: () -> Unit = onStartDay
 ) {
     val c = FieldWorkTheme.colors
+    val t = FieldWorkTheme.type
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        StyledMapCanvas(
-            modifier = Modifier.fillMaxSize(),
-            showRoute = false,
-            showWater = false,
-            showDimOverlay = true
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.background)
+            .safeTopInset()
+    ) {
+        // close
+        Box(
+            modifier = Modifier
+                .padding(start = 16.dp, top = 12.dp)
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(c.surface)
+                .border(1.dp, c.border, CircleShape)
+                .clickable(onClick = onClose),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "Satpur MIDC Rd",
-                style = MaterialTheme.typography.labelSmall.copy(color = c.mapLabel),
-                modifier = Modifier.padding(top = 290.dp, start = 110.dp)
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 236.dp)
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(c.greenBg)
-                    .border(3.dp, c.primary, CircleShape)
+            Icon(
+                imageVector = AppIcons.Close,
+                contentDescription = "Close",
+                tint = c.textMuted,
+                modifier = Modifier.size(18.dp)
             )
         }
 
-        // Bottom Sheet
+        Spacer(Modifier.height(39.dp))          // close button -> success circle
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(100.dp)
+                    .clip(CircleShape)
+                    .background(c.tileMint),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = AppIcons.Check,
+                    contentDescription = null,
+                    tint = c.onTileMint,
+                    modifier = Modifier.size(44.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(25.dp))          // circle -> title
+        Text(
+            text = "Checked in",
+            style = t.screenTitle.copy(fontSize = 24.sp, lineHeight = 28.sp, color = c.ink),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+
+        Spacer(Modifier.height(6.dp))           // title -> meta
+        Text(
+            text = listOfNotNull(checkInTime, siteName).joinToString(" · "),
+            style = t.meta.copy(fontSize = 12.sp, color = c.textMuted),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+
+        Spacer(Modifier.height(80.dp))          // meta -> pill row
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
+            if (distanceLabel != null) {
+                InfoPill(icon = AppIcons.MapPin, text = distanceLabel)
+            }
+            InfoPill(icon = AppIcons.Camera, text = "Selfie saved")
+        }
+
+        Spacer(Modifier.height(28.dp))          // pill row -> NEXT UP card
+
         Surface(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .shadow(20.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), ambientColor = c.shadow, spotColor = c.shadow),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = c.surface
+                .padding(horizontal = 20.dp),
+            shape = RoundedCornerShape(8.dp),
+            color = c.surface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, c.border)
         ) {
-            Column(
+            Column(modifier = Modifier.padding(horizontal = 17.dp, vertical = 14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "NEXT UP",
+                        style = t.meta.copy(
+                            fontSize = 10.sp,
+                            letterSpacing = 0.08.em,
+                            fontWeight = FontWeight(600),
+                            color = c.textMuted
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                if (nextPlanItem != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(c.tileMint),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Check,
+                                contentDescription = null,
+                                tint = c.onTileMint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(13.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = nextPlanItem.title,
+                                style = t.rowTitle.copy(color = c.ink),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = nextPlanItem.timeLabel,
+                                style = t.meta.copy(color = c.textMuted),
+                                maxLines = 1
+                            )
+                        }
+                        Icon(
+                            imageVector = AppIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = c.textFaint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "No plan items left today",
+                        style = t.rowTitle.copy(color = c.textMuted)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 21.dp, end = 21.dp, bottom = 34.dp)
+        ) {
+            PrimaryButton(
+                text = "Done",
+                onClick = onStartDay,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 22.dp, vertical = 14.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(c.sheetHandle)
-                )
-                Spacer(Modifier.height(18.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(
-                        icon = AppIcons.Check,
-                        tone = PillTone.Green,
-                        size = 48.dp,
-                        iconSize = 22.dp,
-                        cornerRadius = 24.dp
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            text = "Checked in at 09:04",
-                            style = MaterialTheme.typography.headlineSmall.copy(color = c.ink)
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Sat 26 Dec · Satpur MIDC, Plot 14",
-                            style = MaterialTheme.typography.bodyMedium.copy(color = c.textMuted)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(20.dp))
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = c.surface,
-                    border = BorderStroke(1.dp, c.border)
-                ) {
-                    Column {
-                        ConfirmedRow(
-                            title = "Distance from site",
-                            subtitle = "38 m of 200 m allowed",
-                            trailing = { StatusPill(text = "Inside", tone = PillTone.Green) }
-                        )
-                        CardDivider()
-                        ConfirmedRow(
-                            title = "Selfie and location saved",
-                            subtitle = "18.5089, 73.9260 · ±4 m",
-                            trailing = {
-                                Icon(
-                                    imageVector = AppIcons.CheckCircle,
-                                    contentDescription = null,
-                                    tint = c.ink,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        )
-                        CardDivider()
-                        ConfirmedRow(
-                            title = "Location sharing",
-                            subtitle = "On, every 5 min until check-out",
-                            trailing = { StatusPill(text = "On", tone = PillTone.Blue) }
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(20.dp))
-
-                PrimaryButton(text = "Start the day", onClick = onStartDay)
-                Spacer(Modifier.height(10.dp))
-                SecondaryButton(text = "Review today's plan", onClick = onReviewPlan)
-                Spacer(Modifier.height(4.dp))
-            }
+                    .height(56.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun ConfirmedRow(
-    title: String,
-    subtitle: String,
-    trailing: @Composable () -> Unit
-) {
+private fun InfoPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
     val c = FieldWorkTheme.colors
+    val t = FieldWorkTheme.type
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.surface)
+            .border(1.dp, c.border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    color = c.ink,
-                    fontWeight = FontWeight.SemiBold
-                )
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted)
-            )
-        }
-        trailing()
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = c.textMuted,
+            modifier = Modifier.size(13.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text,
+            style = t.meta.copy(fontSize = 11.sp, color = c.textSecondary)
+        )
     }
 }

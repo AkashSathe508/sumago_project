@@ -1,8 +1,12 @@
 package com.sumago.fieldwork.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,17 +17,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.sizeIn
+import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,24 +37,33 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.sumago.fieldwork.data.PlanRow
 import com.sumago.fieldwork.ui.components.AppIcons
 import com.sumago.fieldwork.ui.components.CardDivider
+import com.sumago.fieldwork.ui.components.ChipTone
+import com.sumago.fieldwork.ui.components.EmptyStateCard
 import com.sumago.fieldwork.ui.components.GroupedCard
-import com.sumago.fieldwork.ui.components.PillTone
+import com.sumago.fieldwork.ui.components.IconTile
 import com.sumago.fieldwork.ui.components.ScreenHeader
 import com.sumago.fieldwork.ui.components.SectionTitleRow
-import com.sumago.fieldwork.ui.components.StatusPill
+import com.sumago.fieldwork.ui.components.SkeletonCardList
+import com.sumago.fieldwork.ui.components.StatusChip
+import com.sumago.fieldwork.ui.components.SumagoAlert
+import com.sumago.fieldwork.ui.components.SumagoAlertVariant
+import com.sumago.fieldwork.ui.components.rememberDelayedLoading
+import com.sumago.fieldwork.ui.components.sumagoPressScale
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
+/**
+ * 02 Home today — matches 02-home-today mockup:
+ * Hero card (status + inline tracking pill, site, distance, shift bar, round check-in control),
+ * 3-tile stat group (Sky / Lilac / Mint), TODAY'S PLAN section with skeleton gate.
+ * No footnote row under the plan list (Section 5).
+ */
 @Composable
 fun Screen02HomeToday(
-    planItems: List<Triple<String, String, String>>,
+    planItems: List<PlanRow>,
     hasUnreadNotifications: Boolean,
     onCheckInClick: () -> Unit,
     onCheckOutClick: () -> Unit,
@@ -58,305 +72,413 @@ fun Screen02HomeToday(
     onPlanClick: () -> Unit,
     onPlacesClick: () -> Unit,
     onAttendanceClick: () -> Unit,
-    onWeekClick: () -> Unit,
-    onPlanItemClick: () -> Unit
+    onLeaveClick: () -> Unit,
+    onPlanItemClick: () -> Unit,
+    isLoading: Boolean = false,
+    locationPermissionRevoked: Boolean = false,
+    headerSubtitle: String? = null,
+    checkInLabel: String = "Not checked in",
+    siteLabel: String? = null,
+    siteSubtitle: String? = null,
+    checkInTime: String? = null,
+    checkOutTime: String? = null,
+    hoursLabel: String? = null,
+    weekHoursLabel: String? = null,
+    weekDaysLabel: String? = null,
+    presentPercentLabel: String? = null,
+    siteRadiusM: Int? = null,
+    hoursBars: List<Float> = emptyList(),
+    weekBars: List<Float> = emptyList(),
+    presentFraction: Float? = null,
+    casualLeaveLeft: Int? = null,
+    casualLeaveTotal: Int? = null,
+    avatarInitials: String = ""
 ) {
     val c = FieldWorkTheme.colors
     val sp = FieldWorkTheme.spacing
+    val t = FieldWorkTheme.type
+    val showSkeleton = rememberDelayedLoading(isLoading && planItems.isEmpty())
+
+    val isCheckedIn = checkInTime != null && checkOutTime == null
+    val leaveValue = when {
+        casualLeaveLeft != null && casualLeaveTotal != null -> "$casualLeaveLeft/$casualLeaveTotal"
+        casualLeaveLeft != null -> casualLeaveLeft.toString()
+        else -> "—"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
-            .statusBarsPadding()
+            .safeTopInset()
             .verticalScroll(rememberScrollState())
     ) {
         ScreenHeader(
             title = "Today",
-            subtitle = "Sat 26 Dec · Satpur MIDC",
+            subtitle = headerSubtitle,
             showBell = true,
             showBellDot = hasUnreadNotifications,
+            avatarInitials = avatarInitials,
             onBellClick = onBellClick,
             onAvatarClick = onAvatarClick
         )
 
-        Spacer(Modifier.height(6.dp))
-
-        // Hero Check-in Card
-        GroupedCard(
-            modifier = Modifier.padding(horizontal = sp.screenHorizontal),
-            cornerRadius = 22.dp
-        ) {
-            Row(
+        if (locationPermissionRevoked) {
+            SumagoAlert(
+                variant = SumagoAlertVariant.Danger,
+                title = "Location permission off",
+                body = "Enable location access to check in.",
+                actionLabel = "Grant access",
+                onActionClick = onCheckInClick,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(onClick = onPlacesClick)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(c.navInactive)
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            text = "Not checked in",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                color = c.textMuted,
-                                fontWeight = FontWeight.Medium
-                            )
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Satpur MIDC, Plot 14",
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            color = c.ink,
-                            fontSize = 20.sp
-                        )
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "38 m from site · limit 200 m",
-                        style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted)
-                    )
-                }
+                    .padding(horizontal = sp.screenHorizontal)
+                    .padding(bottom = sp.sibling)
+            )
+        }
 
-                Spacer(Modifier.width(12.dp))
-
-                // Circular progress ring + check-in button
-                Box(
-                    modifier = Modifier
-                        .size(128.dp)
-                        .clickable(onClick = onCheckInClick),
-                    contentAlignment = Alignment.Center
+        // Group 1: Hero check-in card
+        GroupedCard(modifier = Modifier.padding(horizontal = sp.screenHorizontal)) {
+            Column(modifier = Modifier.padding(sp.cardPadding)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = 5.dp.toPx()
-                        val inset = stroke / 2f
-                        drawArc(
-                            color = c.heroArcTrack,
-                            startAngle = 0f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = Size(size.width - stroke, size.height - stroke),
-                            style = Stroke(width = stroke)
-                        )
-                        drawArc(
-                            color = c.heroArc,
-                            startAngle = 0f,
-                            sweepAngle = 72f,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = Size(size.width - stroke, size.height - stroke),
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                    }
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .size(104.dp)
-                            .clip(CircleShape)
-                            .background(c.heroCircleBg),
-                        contentAlignment = Alignment.Center
+                            .weight(1f)
+                            .clickable(onClick = onPlacesClick)
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = AppIcons.Camera,
-                                contentDescription = "Check in",
-                                tint = c.heroCircleFg,
-                                modifier = Modifier.size(22.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isCheckedIn) c.accent else c.textFaint)
                             )
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Check in",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    color = c.heroCircleFg,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                text = checkInLabel.uppercase(),
+                                style = t.microLabel.copy(color = c.textMuted)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = siteLabel ?: "No assigned site",
+                            style = t.heroFigure.copy(color = c.ink)
+                        )
+                        if (!siteSubtitle.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = siteSubtitle,
+                                style = t.support.copy(color = c.textMuted)
                             )
                         }
                     }
+
+                    Spacer(Modifier.width(12.dp))
+
+                    val checkInInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(116.dp)
+                            .sumagoPressScale(checkInInteraction, pressedScale = 0.94f)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = checkInInteraction,
+                                indication = null,
+                                onClick = if (isCheckedIn) onCheckOutClick else onCheckInClick
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = 4.dp.toPx()
+                            val inset = stroke / 2f
+                            drawArc(
+                                color = c.border,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = Size(size.width - stroke, size.height - stroke),
+                                style = Stroke(width = stroke)
+                            )
+                            drawArc(
+                                color = c.accent,
+                                startAngle = -90f,
+                                sweepAngle = if (isCheckedIn) 220f else 85f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = Size(size.width - stroke, size.height - stroke),
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(94.dp)
+                                .clip(CircleShape)
+                                .background(c.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = if (isCheckedIn) AppIcons.Clock else AppIcons.Camera,
+                                    contentDescription = if (isCheckedIn) "Check out" else "Check in",
+                                    tint = c.onPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = if (isCheckedIn) "Check out" else "Check in",
+                                    style = t.chip.copy(color = c.onPrimary)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                // Shift progress line
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
+                ) {
+                    val cy = size.height / 2f
+                    drawLine(
+                        color = c.border,
+                        start = Offset(0f, cy),
+                        end = Offset(size.width, cy),
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    listOf(0.35f, 0.65f).forEach { f ->
+                        drawLine(
+                            color = c.border,
+                            start = Offset(size.width * f, cy - 4.dp.toPx()),
+                            end = Offset(size.width * f, cy + 4.dp.toPx()),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                    }
+                    drawLine(color = c.border, start = Offset(0f, cy + 8.dp.toPx()), end = Offset(12.dp.toPx(), cy + 8.dp.toPx()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(color = c.border, start = Offset(size.width - 12.dp.toPx(), cy + 8.dp.toPx()), end = Offset(size.width, cy + 8.dp.toPx()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = checkInTime ?: "—",
+                        style = t.meta.copy(color = c.textFaint)
+                    )
+                    Text(
+                        text = checkOutTime ?: "—",
+                        style = t.meta.copy(color = c.textFaint)
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+                CardDivider()
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sizeIn(minHeight = 36.dp)
+                        .clickable(onClick = onCheckOutClick),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${hoursLabel ?: "0h 00m"} today",
+                        style = t.rowTitle.copy(color = c.ink)
+                    )
+                    StatusChip(
+                        text = if (isCheckedIn) "Sharing on" else "Tracking off",
+                        tone = if (isCheckedIn) ChipTone.Mint else ChipTone.Neutral,
+                        leadingIcon = AppIcons.ShieldCheck,
+                        outlined = !isCheckedIn
+                    )
                 }
             }
+        }
 
-            CardDivider(modifier = Modifier.padding(horizontal = 20.dp))
+        Spacer(Modifier.height(sp.tight))
 
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = sp.screenHorizontal)
+        ) {
+            val gap = sp.sibling
+            val tileW = (maxWidth - gap - gap) / 3
+            val captionW = tileW - 24.dp - 34.dp
+            val base = 10.5.sp
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val probeStyle = androidx.compose.ui.text.TextStyle(fontSize = base)
+            val availPx = with(androidx.compose.ui.platform.LocalDensity.current) { captionW.toPx() }
+            // One caption size for all three tiles, from the longest caption, so the row reads as a set.
+            val widest = listOf("today", weekDaysLabel ?: "", "this month").maxOf { c ->
+                measurer.measure(text = c, style = probeStyle, maxLines = 1, softWrap = false).size.width
+            }
+            val captionSize = if (widest <= availPx || widest == 0) base else (base.value * (availPx / widest)).sp
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onCheckOutClick)
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Shift 09:00 – 18:00",
-                        style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "0h 00m today",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = c.ink,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                }
-                StatusPill(
-                    text = "Tracking off",
-                    tone = PillTone.Neutral,
-                    leadingIcon = AppIcons.ShieldCheck,
-                    outlined = true
+                HomeStatTile(
+                    label = "HOURS",
+                    value = hoursLabel ?: "0h 00m",
+                    caption = "today",
+                    captionSize = captionSize,
+                    bg = c.tileSky,
+                    fg = c.onTileSky,
+                    glyph = "bars",
+                    bars = hoursBars,
+                    ring = null,
+                    onClick = onCheckOutClick,
+                    modifier = Modifier.weight(1f)
+                )
+                HomeStatTile(
+                    label = "WEEK",
+                    value = weekHoursLabel ?: "0h 00m",
+                    caption = weekDaysLabel ?: "",
+                    captionSize = captionSize,
+                    bg = c.tileLilac,
+                    fg = c.onTileLilac,
+                    glyph = "bars",
+                    bars = weekBars,
+                    ring = null,
+                    onClick = onPlanClick,
+                    modifier = Modifier.weight(1f)
+                )
+                HomeStatTile(
+                    label = "PRESENT",
+                    value = presentPercentLabel ?: "-",
+                    caption = "this month",
+                    captionSize = captionSize,
+                    bg = c.tileMint,
+                    fg = c.onTileMint,
+                    glyph = "ring",
+                    bars = emptyList(),
+                    ring = presentFraction,
+                    onClick = onAttendanceClick,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
+        Spacer(Modifier.height(sp.tight))
 
-        Spacer(Modifier.height(16.dp))
-
-        // Three tinted summary tiles
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = sp.screenHorizontal),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            MetricTile(
-                label = "HOURS",
-                major = "0",
-                unit1 = "h ",
-                major2 = "00",
-                unit2 = "m",
-                caption = "today",
-                bg = c.blueBg,
-                fg = c.blueFg,
-                onClick = onCheckOutClick,
-                modifier = Modifier.weight(1f)
-            )
-            MetricTile(
-                label = "WEEK",
-                major = "31",
-                unit1 = "h ",
-                major2 = "20",
-                unit2 = "m",
-                caption = "4 of 5 days",
-                bg = c.purpleBg,
-                fg = c.purpleFg,
-                onClick = onWeekClick,
-                modifier = Modifier.weight(1f)
-            )
-            MetricTile(
-                label = "PRESENT",
-                major = "92",
-                unit1 = "%",
-                major2 = "",
-                unit2 = "",
-                caption = "this month",
-                bg = c.greenBg,
-                fg = c.greenFg,
-                onClick = onAttendanceClick,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Spacer(Modifier.height(24.dp))
-
+        // Group 3: Today's plan
         SectionTitleRow(
             title = "Today's plan",
             trailingText = "${planItems.size} ${if (planItems.size == 1) "item" else "items"}",
             onTrailingClick = onPlanClick
         )
+        Spacer(Modifier.height(sp.tight))
 
-        Spacer(Modifier.height(12.dp))
-
-        GroupedCard(
-            modifier = Modifier.padding(horizontal = sp.screenHorizontal),
-            cornerRadius = 20.dp
-        ) {
-            planItems.forEachIndexed { idx, (title, sub, status) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onPlanItemClick)
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                color = c.ink,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = sub,
-                            style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted)
-                        )
+        if (showSkeleton) {
+            SkeletonCardList(
+                count = 3,
+                modifier = Modifier.padding(horizontal = sp.screenHorizontal)
+            )
+        } else if (planItems.isEmpty()) {
+            EmptyStateCard(
+                title = "No plan items for today",
+                icon = AppIcons.ListCheck,
+                actionText = "Open plan",
+                onActionClick = onPlanClick,
+                modifier = Modifier.padding(horizontal = sp.screenHorizontal)
+            )
+        } else {
+            GroupedCard(modifier = Modifier.padding(horizontal = sp.screenHorizontal)) {
+                planItems.forEachIndexed { idx, item ->
+                    val (icon, tone) = when (item.status) {
+                        "Done" -> AppIcons.Check to ChipTone.Mint
+                        "In progress" -> AppIcons.NavigationArrow to ChipTone.Sky
+                        else -> AppIcons.Flag to ChipTone.Neutral
                     }
-                    StatusPill(
-                        text = status,
-                        tone = PillTone.Neutral,
-                        outlined = true
-                    )
-                }
-                if (idx < planItems.lastIndex) {
-                    CardDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .sizeIn(minHeight = 56.dp)
+                            .clickable(onClick = onPlanItemClick)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconTile(icon = icon, tone = tone)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                style = t.rowTitle.copy(color = c.ink),
+                                maxLines = 1
+                            )
+                            if (item.timeLabel.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = item.timeLabel,
+                                    style = t.meta.copy(color = c.textFaint)
+                                )
+                            }
+                        }
+                        if (item.status.isNotBlank()) {
+                            Spacer(Modifier.width(8.dp))
+                            StatusChip(
+                                text = item.status,
+                                tone = tone,
+                                outlined = item.status == "Planned"
+                            )
+                        }
+                    }
+                    if (idx < planItems.lastIndex) {
+                        CardDivider()
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = sp.screenHorizontal),
-            verticalAlignment = Alignment.Top
-        ) {
-            Icon(
-                imageVector = AppIcons.Lock,
-                contentDescription = null,
-                tint = c.textMuted,
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(14.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Location is shared only between check-in and check-out, and only with your manager.",
-                style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted)
-            )
-        }
-
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(sp.group))
     }
 }
 
+/**
+ * One summary tile. Height is a minimum, not a fixed value: the tile grows with its text so the
+ * caption cannot fall outside the rounded rect at large font scales. The glyph is drawn only from
+ * the data handed in - with nothing logged there is no mark at all, not a placeholder.
+ */
+/**
+ * One summary tile: label, value, sub-label, and the glyph the mockup puts in its corner.
+ * The height is a minimum so the tile grows with its text - at 1.3x the sub-label stays inside
+ * the rounded rect. The glyph always draws its empty state (baseline or track) rather than
+ * disappearing, so the control reads as "nothing logged" instead of "missing".
+ */
+
+/**
+ * One summary tile: label, value, sub-label, then a fixed glyph column. Every tile reserves the
+ * same column, so all three captions end at the same x and no glyph can crowd a caption. The
+ * height grows with the font scale rather than being fixed, which is what keeps the sub-label
+ * inside the rounded rect at 1.3x.
+ */
 @Composable
-private fun MetricTile(
+private fun HomeStatTile(
     label: String,
-    major: String,
-    unit1: String,
-    major2: String,
-    unit2: String,
+    value: String,
     caption: String,
+    captionSize: androidx.compose.ui.unit.TextUnit,
     bg: Color,
     fg: Color,
+    glyph: String,
+    bars: List<Float>,
+    ring: Float?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val t = FieldWorkTheme.type
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     Surface(
         modifier = modifier
-            .height(112.dp)
+            .heightIn(min = (78 * fontScale).dp)
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
@@ -364,44 +486,95 @@ private fun MetricTile(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = fg.copy(alpha = 0.85f),
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp
-                )
+                style = t.tileLabel.copy(color = fg.copy(alpha = 0.72f)),
+                maxLines = 1,
+                softWrap = false
             )
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = fg)) {
-                        append(major)
-                    }
-                    withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = fg)) {
-                        append(unit1)
-                    }
-                    if (major2.isNotEmpty()) {
-                        withStyle(SpanStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = fg)) {
-                            append(major2)
-                        }
-                        withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = fg)) {
-                            append(unit2)
-                        }
-                    }
-                },
-                maxLines = 1
+                text = value,
+                style = t.tileValue.copy(color = fg, fontSize = 20.sp, lineHeight = 24.sp),
+                maxLines = 1,
+                softWrap = false
             )
-            Text(
-                text = caption,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = fg.copy(alpha = 0.82f),
-                    fontSize = 12.sp
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (caption.isNotBlank()) {
+                        Text(
+                            text = caption,
+                            style = t.tileFoot.copy(color = fg.copy(alpha = 0.66f), fontSize = captionSize, lineHeight = 15.sp),
+                            maxLines = 1,
+                            softWrap = false,
+
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(modifier = Modifier.width(26.dp), contentAlignment = Alignment.BottomEnd) {
+                    StatGlyphMark(glyph = glyph, glyphBars = bars, ring = ring, fg = fg)
+                }
+            }
+        }
+    }
+}
+@Composable
+private fun StatGlyphMark(glyph: String, glyphBars: List<Float>, ring: Float?, fg: Color) {
+    val isRing = glyph == "ring"
+    val w = if (isRing) 26.dp else 22.dp
+    val h = if (isRing) 26.dp else 12.dp
+    Canvas(modifier = Modifier.size(width = w, height = h)) {
+        if (isRing) {
+            val stroke = 2.4.dp.toPx()
+            val d = 22.67.dp.toPx()
+            drawCircle(
+                color = fg.copy(alpha = 0.35f),
+                radius = d / 2f,
+                center = center,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+            )
+            val pct = (ring ?: 0f).coerceIn(0f, 1f)
+            if (pct > 0f) {
+                drawArc(
+                    color = fg.copy(alpha = 0.9f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * pct,
+                    useCenter = false,
+                    topLeft = androidx.compose.ui.geometry.Offset(center.x - d / 2f, center.y - d / 2f),
+                    size = androidx.compose.ui.geometry.Size(d, d),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
                 )
+            }
+        } else {
+            val barW = 3.dp.toPx()
+            val gap = 2.5f.dp.toPx()
+            val bottom = size.height
+            drawLine(
+                color = fg.copy(alpha = 0.22f),
+                start = androidx.compose.ui.geometry.Offset(0f, bottom - 0.5.dp.toPx()),
+                end = androidx.compose.ui.geometry.Offset(size.width, bottom - 0.5.dp.toPx()),
+                strokeWidth = 1.dp.toPx()
             )
+            glyphBars.take(7).forEachIndexed { i, v ->
+                val bh = (size.height - 1.dp.toPx()) * v.coerceIn(0f, 1f)
+                if (bh > 0f) {
+                    drawRoundRect(
+                        color = fg.copy(alpha = 0.75f),
+                        topLeft = androidx.compose.ui.geometry.Offset(i * (barW + gap), bottom - bh),
+                        size = androidx.compose.ui.geometry.Size(barW, bh),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                    )
+                }
+            }
         }
     }
 }

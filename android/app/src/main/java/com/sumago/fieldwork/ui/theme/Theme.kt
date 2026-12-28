@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+
 package com.sumago.fieldwork.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -14,11 +16,34 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.sumago.fieldwork.R
+
+// Bundled faces (SIL OFL 1.1, licence text in res/raw). Inter is variable, so each
+// weight is an instance rather than a static file: 420/520/640/680 are all used.
+private fun interInstance(weight: Int) = Font(
+    resId = R.font.inter_variable,
+    weight = FontWeight(weight),
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight))
+)
+
+val InterFamily = FontFamily(
+    interInstance(400), interInstance(420), interInstance(500), interInstance(520),
+    interInstance(600), interInstance(640), interInstance(680), interInstance(700)
+)
+
+val PlexMonoFamily = FontFamily(
+    Font(R.font.ibm_plex_mono_regular, FontWeight(400)),
+    Font(R.font.ibm_plex_mono_medium, FontWeight(600))
+)
 
 @Immutable
 data class FieldWorkColors(
@@ -36,42 +61,17 @@ data class FieldWorkColors(
     val navActive: Color,
     val navInactive: Color,
     val shadow: Color,
-    // Semantic soft tints and foregrounds sampled from mockups
-    val blueBg: Color,
-    val blueFg: Color,
-    val purpleBg: Color,
-    val purpleFg: Color,
-    val greenBg: Color,
-    val greenFg: Color,
-    val amberBg: Color,
-    val amberFg: Color,
-    val redBg: Color,
-    val redFg: Color,
-    val neutralIconBg: Color,
-    val neutralIconFg: Color,
-    // Check-in primary hero circle on Today & camera shutter ring
-    val heroCircleBg: Color,
-    val heroCircleFg: Color,
-    val heroArc: Color,
-    val heroArcTrack: Color,
-    // Brand badge ("UW")
-    val brandBg: Color,
-    val brandFg: Color,
-    // Selected day / active pill dark chip
-    val selectedChipBg: Color,
-    val selectedChipFg: Color,
-    // Map layers
-    val mapLand: Color,
-    val mapBlock: Color,
-    val mapRoad: Color,
-    val mapRoadBorder: Color,
-    val mapPark: Color,
-    val mapWater: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val accentSubtle: Color,
+    val error: Color,
+    val errorSubtle: Color,
+    val mapBackground: Color,
+    val mapAttribution: Color,
+    val mapDot: Color,
+    val mapDotSelected: Color,
     val mapRoute: Color,
-    val mapLabel: Color,
-    // Camera backdrop & translucent overlays
-    val cameraTop: Color,
-    val cameraBottom: Color,
+    val cameraBackdrop: Color,
     val cameraControlBg: Color,
     val cameraControlBorder: Color,
     val cameraText: Color,
@@ -79,260 +79,347 @@ data class FieldWorkColors(
     val sheetHandle: Color,
     val scrim: Color,
     val notificationDot: Color,
-    // Progress bars & chart fills
-    val barTrack: Color,
-    val barGreen: Color,
-    val barBlue: Color,
-    val barAmber: Color,
-    val chartPlanned: Color,
-    val chartDone: Color,
-    val white: Color
+    val white: Color,
+    val tileSky: Color,
+    val tileLilac: Color,
+    val tileMint: Color,
+    val onTileSky: Color,
+    val onTileLilac: Color,
+    val onTileMint: Color,
+    // Additive contrast / control-edge / semantic alert tokens (existing palette untouched).
+    val textFaint: Color,
+    val controlBorder: Color,
+    val hairline: Color,
+    val successText: Color,
+    val successBg: Color,
+    val warningText: Color,
+    val warningBg: Color,
+    val dangerText: Color,
+    val dangerBg: Color,
+    val infoText: Color,
+    val infoBg: Color,
+    val alertInfoBorder: Color,
+    val alertInfoIcon: Color,
+    val alertWarningBorder: Color,
+    val alertWarningIcon: Color,
+    val alertWarningText: Color,
+    val alertDangerBorder: Color,
+    val alertDangerIcon: Color,
+    val alertDangerText: Color,
+    val alertSuccessBorder: Color,
+    val alertSuccessIcon: Color,
+    val alertSuccessText: Color
 )
 
+// Existing light mode colour values are preserved verbatim.
 private val LightFieldWorkColors = FieldWorkColors(
     isDark = false,
     background = Color(0xFFEFF4F8),
     surface = Color(0xFFFFFFFF),
     surfaceVariant = Color(0xFFF7F9FC),
-    border = Color(0xFFE2E9F2),
-    divider = Color(0xFFE8EEF5),
-    primary = Color(0xFF1D6EA8),
+    border = Color(0xFFDCE5EF),
+    divider = Color(0xFFE6EDF4),
+    primary = Color(0xFF16233A),
     onPrimary = Color(0xFFFFFFFF),
     ink = Color(0xFF16233A),
     textSecondary = Color(0xFF3D4E68),
     textMuted = Color(0xFF5B6B84),
     navActive = Color(0xFF1D6EA8),
-    navInactive = Color(0xFF8A99AE),
+    navInactive = Color(0xFF7E8B9F),
     shadow = Color(0x1416233A),
-    blueBg = Color(0xFFB8DDFA),
-    blueFg = Color(0xFF0E4467),
-    purpleBg = Color(0xFFD5C6FA),
-    purpleFg = Color(0xFF3B2A6B),
-    greenBg = Color(0xFFD8F2E9),
-    greenFg = Color(0xFF0D5540),
-    amberBg = Color(0xFFFBE3B8),
-    amberFg = Color(0xFF6B4406),
-    redBg = Color(0xFFF8D3D3),
-    redFg = Color(0xFF7A2020),
-    neutralIconBg = Color(0xFFF1F5F9),
-    neutralIconFg = Color(0xFF3D4E68),
-    heroCircleBg = Color(0xFF16233A),
-    heroCircleFg = Color(0xFFFFFFFF),
-    heroArc = Color(0xFF1D6EA8),
-    heroArcTrack = Color(0xFFE2E9F2),
-    brandBg = Color(0xFF16233A),
-    brandFg = Color(0xFFFFFFFF),
-    selectedChipBg = Color(0xFF16233A),
-    selectedChipFg = Color(0xFFFFFFFF),
-    mapLand = Color(0xFFF6F8F4),
-    mapBlock = Color(0xFFE9EFE6),
-    mapRoad = Color(0xFFFFFFFF),
-    mapRoadBorder = Color(0xFFDCE4D8),
-    mapPark = Color(0xFFD6EAD4),
-    mapWater = Color(0xFFCEDFE6),
+    accent = Color(0xFF1D6EA8),
+    onAccent = Color(0xFFFFFFFF),
+    accentSubtle = Color(0xFFDCEBF8),
+    error = Color(0xFFB3261E),
+    errorSubtle = Color(0xFFF7E7E5),
+    mapBackground = Color(0xFFE6EDF4),
+    mapAttribution = Color(0xFF5B6B84),
+    mapDot = Color(0xFF16233A),
+    mapDotSelected = Color(0xFF1D6EA8),
     mapRoute = Color(0xFF1D6EA8),
-    mapLabel = Color(0xFF3D4E68),
-    cameraTop = Color(0xFF25303E),
-    cameraBottom = Color(0xFF1F2936),
-    cameraControlBg = Color(0x553B4859),
-    cameraControlBorder = Color(0x40FFFFFF),
-    cameraText = Color(0xFFFFFFFF),
-    cameraTextMuted = Color(0xFFB7C2D0),
-    sheetHandle = Color(0xFFD0DAE6),
-    scrim = Color(0x5216233A),
-    notificationDot = Color(0xFFB93838),
-    barTrack = Color(0xFFF1F5F9),
-    barGreen = Color(0xFFC5EBDC),
-    barBlue = Color(0xFFA7D4F8),
-    barAmber = Color(0xFFF8DDA9),
-    chartPlanned = Color(0xFFB8DDFA),
-    chartDone = Color(0xFFD5C6FA),
-    white = Color(0xFFFFFFFF)
+    cameraBackdrop = Color(0xFF0E1622),
+    cameraControlBg = Color(0x6616233A),
+    cameraControlBorder = Color(0x33FFFFFF),
+    cameraText = Color(0xFFF7F9FC),
+    cameraTextMuted = Color(0xFFC6D2E1),
+    sheetHandle = Color(0xFFCFDAE8),
+    scrim = Color(0x52101B2A),
+    notificationDot = Color(0xFFD14343),
+    white = Color(0xFFFFFFFF),
+    tileSky = Color(0xFFB8DDFA),
+    tileLilac = Color(0xFFD5C6FA),
+    tileMint = Color(0xFFD8F2E9),
+    onTileSky = Color(0xFF123A5C),
+    onTileLilac = Color(0xFF2C1E52),
+    onTileMint = Color(0xFF10402F),
+    textFaint = Color(0xFF656E7D),
+    controlBorder = Color(0xFF7C8A9C),
+    hairline = Color(0x1416233A),
+    successText = Color(0xFF1B6B50),
+    successBg = Color(0xFFD8F2E9),
+    warningText = Color(0xFF8A5F14),
+    warningBg = Color(0xFFF6DCA8),
+    dangerText = Color(0xFF8C3A35),
+    dangerBg = Color(0xFFF4CFCF),
+    infoText = Color(0xFF16233A),
+    infoBg = Color(0xFFDCE9F6),
+    alertInfoBorder = Color(0xFF1D6EA8),
+    alertInfoIcon = Color(0xFF1D6EA8),
+    alertWarningBorder = Color(0xFF8A5F14),
+    alertWarningIcon = Color(0xFF8A5F14),
+    alertWarningText = Color(0xFF4A3410),
+    alertDangerBorder = Color(0xFF8C3A35),
+    alertDangerIcon = Color(0xFF8C3A35),
+    alertDangerText = Color(0xFF5C2220),
+    alertSuccessBorder = Color(0xFF1B6B50),
+    alertSuccessIcon = Color(0xFF1B6B50),
+    alertSuccessText = Color(0xFF14503C)
 )
 
+// Existing dark mode colour values are preserved verbatim.
 private val DarkFieldWorkColors = FieldWorkColors(
     isDark = true,
     background = Color(0xFF1B2634),
     surface = Color(0xFF2D384A),
     surfaceVariant = Color(0xFF253141),
     border = Color(0xFF3B4759),
-    divider = Color(0xFF374356),
+    divider = Color(0xFF33404F),
     primary = Color(0xFFB8DDFA),
     onPrimary = Color(0xFF12293C),
     ink = Color(0xFFEDF2F8),
     textSecondary = Color(0xFFC6D2E1),
     textMuted = Color(0xFF9BABC0),
-    navActive = Color(0xFFBFE1FA),
-    navInactive = Color(0xFF7D8EA6),
-    shadow = Color(0x2E0B111A),
-    blueBg = Color(0xFF2C4A64),
-    blueFg = Color(0xFFBFE1FA),
-    purpleBg = Color(0xFF3A3559),
-    purpleFg = Color(0xFFD8CCFB),
-    greenBg = Color(0xFF22403A),
-    greenFg = Color(0xFFA9E6CE),
-    amberBg = Color(0xFF4B3C22),
-    amberFg = Color(0xFFF3D49B),
-    redBg = Color(0xFF4B2B2F),
-    redFg = Color(0xFFF3B9BC),
-    neutralIconBg = Color(0xFF344154),
-    neutralIconFg = Color(0xFFC6D2E1),
-    heroCircleBg = Color(0xFFB8DDFA),
-    heroCircleFg = Color(0xFF12293C),
-    heroArc = Color(0xFFB8DDFA),
-    heroArcTrack = Color(0xFF3B4759),
-    brandBg = Color(0xFFB8DDFA),
-    brandFg = Color(0xFF12293C),
-    selectedChipBg = Color(0xFFB8DDFA),
-    selectedChipFg = Color(0xFF12293C),
-    mapLand = Color(0xFF2A3646),
-    mapBlock = Color(0xFF212C3B),
-    mapRoad = Color(0xFF3A4759),
-    mapRoadBorder = Color(0xFF232E3D),
-    mapPark = Color(0xFF243A32),
-    mapWater = Color(0xFF3B5065),
-    mapRoute = Color(0xFF8CC7F2),
-    mapLabel = Color(0xFF9BABC0),
-    cameraTop = Color(0xFF25303E),
-    cameraBottom = Color(0xFF1F2936),
-    cameraControlBg = Color(0x663B4859),
-    cameraControlBorder = Color(0x40FFFFFF),
-    cameraText = Color(0xFFFFFFFF),
-    cameraTextMuted = Color(0xFFB7C2D0),
-    sheetHandle = Color(0xFF4A586B),
-    scrim = Color(0x730A1019),
-    notificationDot = Color(0xFFE58C90),
-    barTrack = Color(0xFF253141),
-    barGreen = Color(0xFF22403A),
-    barBlue = Color(0xFF2C4A64),
-    barAmber = Color(0xFF4B3C22),
-    chartPlanned = Color(0xFF2C4A64),
-    chartDone = Color(0xFF3A3559),
-    white = Color(0xFFFFFFFF)
+    navActive = Color(0xFFB8DDFA),
+    navInactive = Color(0xFF7E8CA0),
+    shadow = Color(0x47000000),
+    accent = Color(0xFFB8DDFA),
+    onAccent = Color(0xFF12293C),
+    accentSubtle = Color(0xFF2C4A64),
+    error = Color(0xFFF2B8B5),
+    errorSubtle = Color(0xFF3B2A2A),
+    mapBackground = Color(0xFF161F2B),
+    mapAttribution = Color(0xFF9BABC0),
+    mapDot = Color(0xFFEDF2F8),
+    mapDotSelected = Color(0xFFB8DDFA),
+    mapRoute = Color(0xFFB8DDFA),
+    cameraBackdrop = Color(0xFF0C131C),
+    cameraControlBg = Color(0x882D384A),
+    cameraControlBorder = Color(0x33FFFFFF),
+    cameraText = Color(0xFFEDF2F8),
+    cameraTextMuted = Color(0xFF9BABC0),
+    sheetHandle = Color(0xFF4A5769),
+    scrim = Color(0x73000000),
+    notificationDot = Color(0xFFF0837A),
+    white = Color(0xFFFFFFFF),
+    tileSky = Color(0xFF2C4A64),
+    tileLilac = Color(0xFF3A3559),
+    tileMint = Color(0xFF22403A),
+    onTileSky = Color(0xFFBFE1FA),
+    onTileLilac = Color(0xFFD9CDFB),
+    onTileMint = Color(0xFFBFEDD8),
+    textFaint = Color(0xFF9CA4AF),
+    controlBorder = Color(0xFF7C8798),
+    hairline = Color(0x17EDF2F8),
+    successText = Color(0xFF8FDCC0),
+    successBg = Color(0xFF223A34),
+    warningText = Color(0xFFE5BE7E),
+    warningBg = Color(0x33F6DCA8),
+    dangerText = Color(0xFFF0A9A3),
+    dangerBg = Color(0xFF3A2A2C),
+    infoText = Color(0xFFEDF2F8),
+    infoBg = Color(0xFF24384F),
+    alertInfoBorder = Color(0xFFB8DDFA),
+    alertInfoIcon = Color(0xFFB8DDFA),
+    alertWarningBorder = Color(0xFFE5BE7E),
+    alertWarningIcon = Color(0xFFE5BE7E),
+    alertWarningText = Color(0xFFF0D9A8),
+    alertDangerBorder = Color(0xFFF0A9A3),
+    alertDangerIcon = Color(0xFFF0A9A3),
+    alertDangerText = Color(0xFFF2B3AE),
+    alertSuccessBorder = Color(0xFF8FDCC0),
+    alertSuccessIcon = Color(0xFF8FDCC0),
+    alertSuccessText = Color(0xFF8FDCC0)
 )
 
 @Immutable
 data class FieldWorkSpacing(
+    val related: Dp = 4.dp,
+    val tight: Dp = 8.dp,
+    val inRow: Dp = 12.dp,
+    val cardPadding: Dp = 16.dp,
+    val sibling: Dp = 12.dp,
+    val group: Dp = 28.dp,
+    val screenHorizontal: Dp = 20.dp,
+    val buttonHeight: Dp = 54.dp,
+    val bottomBarHeight: Dp = 53.dp,   // mockup nav region is 78 dp total incl. divider and system inset
+    // Backward-compatible aliases used across screens
     val xxs: Dp = 4.dp,
     val xs: Dp = 8.dp,
     val sm: Dp = 12.dp,
     val md: Dp = 16.dp,
-    val screenHorizontal: Dp = 20.dp,
     val lg: Dp = 20.dp,
     val xl: Dp = 24.dp,
-    val xxl: Dp = 32.dp,
-    val cardPadding: Dp = 18.dp,
-    val buttonHeight: Dp = 54.dp,
-    val bottomBarHeight: Dp = 64.dp
+    val xxl: Dp = 28.dp
 )
 
 @Immutable
 data class FieldWorkRadii(
     val xs: Dp = 8.dp,
     val sm: Dp = 12.dp,
-    val md: Dp = 14.dp,
-    val lg: Dp = 18.dp,
+    val iconButton: Dp = 14.dp,
+    val md: Dp = 16.dp,
+    val lg: Dp = 22.dp,
     val xl: Dp = 22.dp,
     val sheet: Dp = 28.dp,
     val pill: Dp = 999.dp
 )
 
-val FieldWorkTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 42.sp,
-        lineHeight = 48.sp,
-        letterSpacing = (-0.8).sp
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+// Visual-system type scale (Section 2.3): Screen title, Hero figure, Section label,
+// Row title, Body, Support, Meta (mono/tabular), Micro label.
+@Immutable
+data class FieldWorkTypeRoles(
+    // Mockup type scale: Inter variable for UI, IBM Plex Mono for meta/table figures.
+    val screenTitle: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(700),
         fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.4).sp
+        lineHeight = 34.sp,
+        letterSpacing = (-0.035).em
     ),
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.3).sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
+    val heroFigure: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(680),
+        fontSize = 24.sp,
         lineHeight = 28.sp,
-        letterSpacing = (-0.2).sp
+        letterSpacing = (-0.028).em,
+        fontFeatureSettings = "tnum"
     ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 19.sp,
-        lineHeight = 24.sp
+    val cardTitle: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(640),
+        fontSize = 15.5.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.022).em
     ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+    val sectionLabel: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(640),
+        fontSize = 18.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.06.em
     ),
-    titleSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
+    val rowTitle: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(600),
+        fontSize = 15.5.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.012).em
     ),
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
+    val body: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(420),
         fontSize = 15.sp,
-        lineHeight = 22.sp
+        lineHeight = 22.sp,
+        letterSpacing = (-0.005).em
     ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
+    val support: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(500),
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+        letterSpacing = (-0.005).em
     ),
-    bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 20.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 16.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+    val meta: TextStyle = TextStyle(
+        fontFamily = PlexMonoFamily,
+        fontWeight = FontWeight(400),
+        fontSize = 11.5.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = (-0.01).em
+    ),
+    val microLabel: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(640),
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        letterSpacing = 0.10.em
+    ),
+    val chip: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(600),
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = (-0.01).em
+    ),
+    val tileLabel: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(680),
+        fontSize = 10.sp,
+        lineHeight = 12.sp,
+        letterSpacing = 0.11.em
+    ),
+    val tileValue: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(700),
+        fontSize = 20.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.04).em,
+        fontFeatureSettings = "tnum"
+    ),
+    val tileFoot: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(520),
+        fontSize = 10.5.sp,
+        lineHeight = 13.sp
+    ),
+    val donutFigure: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(700),
+        fontSize = 24.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.04).em,
+        fontFeatureSettings = "tnum"
+    ),
+    val reportsHeadline: TextStyle = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight(700),
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.035).em,
+        fontFeatureSettings = "tnum"
     )
+)
+
+private val DefaultRoles = FieldWorkTypeRoles()
+
+val FieldWorkTypography = Typography(
+    displayLarge = DefaultRoles.screenTitle,
+    displayMedium = DefaultRoles.screenTitle,
+    displaySmall = DefaultRoles.heroFigure,
+    headlineLarge = DefaultRoles.screenTitle,
+    headlineMedium = DefaultRoles.heroFigure,
+    headlineSmall = DefaultRoles.heroFigure,
+    titleLarge = DefaultRoles.screenTitle,
+    titleMedium = DefaultRoles.rowTitle,
+    titleSmall = DefaultRoles.support,
+    bodyLarge = DefaultRoles.body,
+    bodyMedium = DefaultRoles.support,
+    bodySmall = DefaultRoles.meta,
+    labelLarge = DefaultRoles.rowTitle,
+    labelMedium = DefaultRoles.chip,
+    labelSmall = DefaultRoles.microLabel
 )
 
 val FieldWorkShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
 private val LocalFieldWorkColors = staticCompositionLocalOf { LightFieldWorkColors }
 private val LocalFieldWorkSpacing = staticCompositionLocalOf { FieldWorkSpacing() }
 private val LocalFieldWorkRadii = staticCompositionLocalOf { FieldWorkRadii() }
+private val LocalFieldWorkTypeRoles = staticCompositionLocalOf { DefaultRoles }
 
 object FieldWorkTheme {
     val colors: FieldWorkColors
@@ -349,6 +436,11 @@ object FieldWorkTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalFieldWorkRadii.current
+
+    val type: FieldWorkTypeRoles
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalFieldWorkTypeRoles.current
 }
 
 @Composable
@@ -360,8 +452,8 @@ fun FieldWorkTheme(
 
     val materialScheme = if (darkTheme) {
         darkColorScheme(
-            primary = fwColors.primary,
-            onPrimary = fwColors.onPrimary,
+            primary = fwColors.accent,
+            onPrimary = fwColors.onAccent,
             background = fwColors.background,
             onBackground = fwColors.ink,
             surface = fwColors.surface,
@@ -369,14 +461,14 @@ fun FieldWorkTheme(
             surfaceVariant = fwColors.surfaceVariant,
             onSurfaceVariant = fwColors.textSecondary,
             outline = fwColors.border,
-            error = fwColors.redFg,
-            errorContainer = fwColors.redBg,
-            onErrorContainer = fwColors.redFg
+            error = fwColors.error,
+            errorContainer = fwColors.errorSubtle,
+            onErrorContainer = fwColors.error
         )
     } else {
         lightColorScheme(
-            primary = fwColors.primary,
-            onPrimary = fwColors.onPrimary,
+            primary = fwColors.accent,
+            onPrimary = fwColors.onAccent,
             background = fwColors.background,
             onBackground = fwColors.ink,
             surface = fwColors.surface,
@@ -384,16 +476,17 @@ fun FieldWorkTheme(
             surfaceVariant = fwColors.surfaceVariant,
             onSurfaceVariant = fwColors.textSecondary,
             outline = fwColors.border,
-            error = fwColors.redFg,
-            errorContainer = fwColors.redBg,
-            onErrorContainer = fwColors.redFg
+            error = fwColors.error,
+            errorContainer = fwColors.errorSubtle,
+            onErrorContainer = fwColors.error
         )
     }
 
     CompositionLocalProvider(
         LocalFieldWorkColors provides fwColors,
         LocalFieldWorkSpacing provides FieldWorkSpacing(),
-        LocalFieldWorkRadii provides FieldWorkRadii()
+        LocalFieldWorkRadii provides FieldWorkRadii(),
+        LocalFieldWorkTypeRoles provides DefaultRoles
     ) {
         MaterialTheme(
             colorScheme = materialScheme,

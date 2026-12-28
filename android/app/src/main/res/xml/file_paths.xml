@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- The exported report lives in the app's own external Documents folder; the share sheet
+         needs it exposed through FileProvider to hand it to another app. -->
+    <external-files-path name="documents" path="Documents/" />
+    <files-path name="internal_documents" path="reports/" />
+</paths>

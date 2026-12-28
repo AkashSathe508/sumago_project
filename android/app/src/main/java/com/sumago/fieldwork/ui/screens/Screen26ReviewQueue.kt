@@ -1,7 +1,10 @@
 package com.sumago.fieldwork.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,140 +12,321 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sumago.fieldwork.ui.components.AvatarCircle
-import com.sumago.fieldwork.ui.components.CardDivider
-import com.sumago.fieldwork.ui.components.GroupedCard
-import com.sumago.fieldwork.ui.components.PillTone
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.sumago.fieldwork.ui.components.AppIcons
+import com.sumago.fieldwork.ui.components.ChipTone
+import com.sumago.fieldwork.ui.components.EmptyStateCard
 import com.sumago.fieldwork.ui.components.ScreenHeader
-import com.sumago.fieldwork.ui.components.SectionTitleRow
-import com.sumago.fieldwork.ui.components.SegmentedControl
-import com.sumago.fieldwork.ui.components.StatusPill
+import com.sumago.fieldwork.ui.components.StatusChip
+import com.sumago.fieldwork.ui.components.workLogStatusLabel
+import com.sumago.fieldwork.ui.components.workLogStatusTone
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
+/**
+ * One row of the manager's review queue. UI model only: the queue needs a manager-scope read of
+ * work logs joined to employees, and the schema exposes no employee table (field_employees,
+ * field_users and field_profiles do not exist), so the caller passes an empty list today.
+ */
+data class ReviewQueueRowUi(
+    val id: String,
+    val initials: String,
+    val name: String,
+    val metaLine: String,        // time of the log
+    val title: String = "",      // log title from field_review_queue()        // "3 work logs · 9h 12m"
+    val status: String,          // "Submitted" | "Returned"
+    val avatarTone: Int = 0      // 0 sky, 1 lilac, 2 mint
+)
+
+/**
+ * 26 Review queue, rebuilt against 26-review-queue-light.png at 1170x2532 / 3x.
+ *
+ * Measured spacer table (mock px, /3 for dp), each label naming the gap it sits between:
+ *   header ink                168..321
+ *   header -> swipe label     404..428
+ *   swipe label -> row 1      486       (19 dp)
+ *   rows                      486..743, 786..1043, 1080..1337, 1374..1631
+ *                             each h 258 = 86 dp, pitch 294 = 98 dp so 12 dp between rows
+ *   rows -> REVIEWED TODAY    1709..1738
+ *   reviewed label -> row     1782..1988  h 207 = 69 dp
+ *   reviewed row -> info      2016..2201  h 186 = 62 dp
+ *   nav divider               2298
+ */
 @Composable
 fun Screen26ReviewQueue(
+    isLoading: Boolean,
+    emptySubtitle: String? = null,
+    avatarInitials: String,
     onAvatarClick: () -> Unit,
-    onItemClick: () -> Unit
+    onItemClick: (String) -> Unit,
+    queue: List<ReviewQueueRowUi> = emptyList(),
+    reviewed: List<ReviewQueueRowUi> = emptyList(),
+    onFilterClick: () -> Unit = {}
 ) {
     val c = FieldWorkTheme.colors
-    val sp = FieldWorkTheme.spacing
-    var segIdx by remember { mutableIntStateOf(0) }
+    val t = FieldWorkTheme.type
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .safeTopInset()
     ) {
         ScreenHeader(
-            title = "Review reports",
-            subtitle = "4 waiting on you",
+            title = "Review queue",
+            subtitle = "${queue.size} ${if (queue.size == 1) "submission" else "submissions"} waiting",
+            showBell = false,
             showFilterInsteadOfBell = true,
+            avatarInitials = avatarInitials,
+            onFilterClick = onFilterClick,
             onAvatarClick = onAvatarClick
         )
 
-        Column(modifier = Modifier.padding(horizontal = sp.screenHorizontal)) {
-            SegmentedControl(
-                options = listOf("Submitted 4", "Returned 1", "Approved 18"),
-                selectedIndex = segIdx,
-                onSelect = { segIdx = it }
-            )
-
-            Spacer(Modifier.height(16.dp))
-
-            GroupedCard(cornerRadius = 20.dp) {
-                ReviewRow("RD", PillTone.Blue, "Rohit Deshmukh", "Sat 26 Dec · 9h 12m · 3 logs", "New", PillTone.Blue, onClick = onItemClick)
-                CardDivider()
-                ReviewRow("AP", PillTone.Purple, "Aniket Pawar", "Sat 26 Dec · 8h 40m · 2 logs", "New", PillTone.Blue, onClick = onItemClick)
-                CardDivider()
-                ReviewRow("PJ", PillTone.Green, "Priya Jadhav", "Fri 25 Dec · 7h 55m · 2 logs · 1 out...", "Outside", PillTone.Amber, onClick = onItemClick)
-                CardDivider()
-                ReviewRow("SB", PillTone.Amber, "Sameer Bhosale", "Fri 25 Dec · 9h 05m · 4 logs", "Draft", PillTone.Neutral, outlinedPill = true, onClick = onItemClick)
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        SectionTitleRow(
-            title = "Yesterday, still open",
-            trailingPill = { StatusPill(text = "1 overdue", tone = PillTone.Red) }
-        )
-        Spacer(Modifier.height(10.dp))
-
-        GroupedCard(
-            modifier = Modifier.padding(horizontal = sp.screenHorizontal),
-            cornerRadius = 20.dp
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
         ) {
-            ReviewRow("NS", PillTone.Neutral, "Nikhil Shinde", "Fri 25 Dec · returned 2 days ago", "Returned", PillTone.Red, onClick = onItemClick)
+            Spacer(Modifier.height(20.dp))      // header -> first row
+
+            if (queue.isEmpty()) {
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                EmptyStateCard(
+                    title = "",
+                    subtitle = emptySubtitle ?: "Submissions from your team appear here.",
+                    icon = AppIcons.ListCheck
+                )
+                }
+            } else {
+                queue.forEachIndexed { idx, row ->
+                    QueueRow(row = row, onClick = { onItemClick(row.id) })
+                    if (idx < queue.lastIndex) Spacer(Modifier.height(12.dp))  // row -> row
+                }
+            }
+
+            Spacer(Modifier.height(26.dp))      // rows -> REVIEWED TODAY
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "REVIEWED TODAY",
+                    style = t.meta.copy(
+                        fontSize = 10.sp,
+                        letterSpacing = 0.08.em,
+                        fontWeight = FontWeight(600),
+                        color = c.textMuted
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = reviewed.size.toString(),
+                    style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
+                )
+            }
+
+            Spacer(Modifier.height(15.dp))      // label -> reviewed row
+            reviewed.forEach { row ->
+                ReviewedRow(row = row, onClick = { onItemClick(row.id) })
+                Spacer(Modifier.height(12.dp))
+            }
+
+            Spacer(Modifier.height(24.dp))
         }
-
-        Spacer(Modifier.height(16.dp))
-
-        Text(
-            text = "Reports lock 3 days after the day ends.",
-            style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted),
-            modifier = Modifier.padding(horizontal = sp.screenHorizontal)
-        )
-
-        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun ReviewRow(
-    initials: String,
-    avatarTone: PillTone,
-    name: String,
-    subtitle: String,
-    pillText: String,
-    pillTone: PillTone,
-    outlinedPill: Boolean = false,
-    onClick: () -> Unit
-) {
+private fun avatarColors(tone: Int): Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> {
     val c = FieldWorkTheme.colors
-    Row(
+    return when (tone % 3) {
+        0 -> c.tileSky to c.onTileSky
+        1 -> c.tileLilac to c.onTileLilac
+        else -> c.tileMint to c.onTileMint
+    }
+}
+
+@Composable
+private fun QueueRow(row: ReviewQueueRowUi, onClick: () -> Unit) {
+    val c = FieldWorkTheme.colors
+    val t = FieldWorkTheme.type
+    val (bg, fg) = avatarColors(row.avatarTone)
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 20.dp)
+            .height(86.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = c.surface,
+        border = BorderStroke(1.dp, c.border)
     ) {
-        AvatarCircle(initials = initials, tone = avatarTone, size = 40.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    color = c.ink,
-                    fontWeight = FontWeight.Bold
+        Row(
+            modifier = Modifier.padding(horizontal = 17.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(bg),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = row.initials,
+                    style = t.meta.copy(fontSize = 12.sp, fontWeight = FontWeight(600), color = fg)
                 )
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = row.name,
+                        style = t.rowTitle.copy(color = c.ink),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = row.metaLine,
+                        style = t.meta.copy(color = c.textMuted),
+                        maxLines = 1
+                    )
+                }
+                if (row.title.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = row.title,
+                        style = t.meta.copy(color = c.textMuted),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            StatusChip(
+                text = workLogStatusLabel(row.status),
+                tone = workLogStatusTone(row.status)
             )
         }
-        Spacer(Modifier.width(8.dp))
-        StatusPill(text = pillText, tone = pillTone, outlined = outlinedPill)
+    }
+}
+
+@Composable
+private fun ReviewedRow(row: ReviewQueueRowUi, onClick: () -> Unit) {
+    val c = FieldWorkTheme.colors
+    val t = FieldWorkTheme.type
+    val (bg, fg) = avatarColors(row.avatarTone)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .height(86.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = c.surface,
+        border = BorderStroke(1.dp, c.border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 17.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(bg),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = row.initials,
+                    style = t.meta.copy(fontSize = 11.sp, fontWeight = FontWeight(600), color = fg)
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = row.name,
+                        style = t.rowTitle.copy(color = c.ink),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = row.metaLine,
+                        style = t.meta.copy(color = c.textMuted),
+                        maxLines = 1
+                    )
+                }
+                if (row.title.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = row.title,
+                        style = t.meta.copy(color = c.textMuted),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Icon(
+                imageVector = AppIcons.ChevronRight,
+                contentDescription = null,
+                tint = c.textFaint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoNote(text: String) {
+    val c = FieldWorkTheme.colors
+    val t = FieldWorkTheme.type
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = c.surface,
+        border = BorderStroke(1.dp, c.border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 17.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = AppIcons.InfoCircle,
+                contentDescription = null,
+                tint = c.navActive,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = text,
+                style = t.body.copy(fontSize = 13.sp, lineHeight = 18.sp, color = c.textSecondary)
+            )
+        }
     }
 }

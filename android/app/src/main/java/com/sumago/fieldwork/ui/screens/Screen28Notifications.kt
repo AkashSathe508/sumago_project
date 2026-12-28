@@ -1,193 +1,286 @@
 package com.sumago.fieldwork.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.ui.components.AppIcons
-import com.sumago.fieldwork.ui.components.CardDivider
-import com.sumago.fieldwork.ui.components.GroupedCard
-import com.sumago.fieldwork.ui.components.IconTile
-import com.sumago.fieldwork.ui.components.PillTone
 import com.sumago.fieldwork.ui.components.ScreenHeader
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
+/** One notification line. UI model only; no notifications table is exposed to the app. */
+data class NotificationRowUi(
+    val id: String,
+    val title: String,
+    val body: String,
+    val time: String,
+    val tone: Int = 0,   // 0 mint, 1 warning, 2 sky, 3 neutral
+    val unread: Boolean = false
+)
+
+/**
+ * 28 Notifications, rebuilt against the light mockup at 1170x2532 / 3x.
+ * Header with unread count and Mark all read, TODAY section of cards, EARLIER section of rows,
+ * no bottom bar CTA in the mockup.
+ */
 @Composable
 fun Screen28Notifications(
     unreadCount: Int,
-    onMarkAllRead: () -> Unit = {}
+    onBack: () -> Unit,
+    onMarkAllRead: () -> Unit = {},
+    avatarInitials: String = "",
+    today: List<NotificationRowUi> = emptyList(),
+    earlier: List<NotificationRowUi> = emptyList()
 ) {
     val c = FieldWorkTheme.colors
-    val sp = FieldWorkTheme.spacing
+    val t = FieldWorkTheme.type
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .safeTopInset()
     ) {
         ScreenHeader(
             title = "Notifications",
-            subtitle = "$unreadCount unread",
+            // Both numbers come from the same rows the list renders, so the header can never
+            // claim an unread count the list does not show.
+            subtitle = if (unreadCount == 0) "All read" else "$unreadCount unread",
+            showBell = false,
+            showAvatar = true,
+            avatarInitials = avatarInitials,
             rightTextAction = "Mark all read",
-            rightTextEnabled = unreadCount > 0,
             onRightTextClick = onMarkAllRead
         )
 
-        Column(modifier = Modifier.padding(horizontal = sp.screenHorizontal)) {
-            GroupHeader("TODAY")
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Spacer(Modifier.height(16.dp))
+            SectionLabel("TODAY")
             Spacer(Modifier.height(10.dp))
-
-            GroupedCard(cornerRadius = 20.dp) {
-                NotificationRow(
-                    icon = AppIcons.ReturnArrow,
-                    tone = PillTone.Red,
-                    title = "Report returned",
-                    body = "Vaibhav returned your 26 Dec report. \"Link the client visit to a plan item.\"",
-                    time = "12:20",
-                    timeBelow = true,
-                    isUnread = unreadCount > 0
-                )
-                CardDivider()
-                NotificationRow(
-                    icon = AppIcons.Clock,
-                    tone = PillTone.Amber,
-                    title = "You have not checked in",
-                    body = "Shift started at 09:00. Check in to start tracking.",
-                    time = "09:15",
-                    timeBelow = true,
-                    isUnread = unreadCount > 1
-                )
-                CardDivider()
-                NotificationRow(
-                    icon = AppIcons.Flag,
-                    tone = PillTone.Blue,
-                    title = "New plan item added",
-                    body = "Vaibhav added \"Client walkthrough\" at 16:00, Gangapur Rd.",
-                    time = "08:50",
-                    timeBelow = true,
-                    isUnread = false
-                )
+            if (today.isEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = c.surface,
+                    border = BorderStroke(1.dp, c.border)
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 17.dp, vertical = 22.dp)) {
+                        Text(
+                            text = "Nothing new today",
+                            style = t.rowTitle.copy(color = c.textMuted)
+                        )
+                    }
+                }
+            } else {
+                today.forEach { row ->
+                    NotificationCard(row)
+                    Spacer(Modifier.height(12.dp))
+                }
             }
 
-            Spacer(Modifier.height(22.dp))
-
-            GroupHeader("EARLIER")
+            Spacer(Modifier.height(12.dp))
+            SectionLabel("EARLIER")
             Spacer(Modifier.height(10.dp))
-
-            GroupedCard(cornerRadius = 20.dp) {
-                NotificationRow(
-                    icon = AppIcons.Check,
-                    tone = PillTone.Green,
-                    title = "Leave approved",
-                    body = "Mon 28 Dec · casual",
-                    time = "Wed",
-                    timeBelow = false
-                )
-                CardDivider()
-                NotificationRow(
-                    icon = AppIcons.Check,
-                    tone = PillTone.Green,
-                    title = "Work log approved",
-                    body = "Block B slab measurement",
-                    time = "Wed",
-                    timeBelow = false
-                )
-                CardDivider()
-                NotificationRow(
-                    icon = AppIcons.ShieldCheck,
-                    tone = PillTone.Neutral,
-                    title = "Location permission needed",
-                    body = "Android asked to keep tracking in backgr...",
-                    time = "Tue",
-                    timeBelow = false
-                )
+            if (earlier.isEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = c.surface,
+                    border = BorderStroke(1.dp, c.border)
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 17.dp, vertical = 22.dp)) {
+                        Text(
+                            text = "No earlier notifications",
+                            style = t.rowTitle.copy(color = c.textMuted)
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = c.surface,
+                    border = BorderStroke(1.dp, c.border)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 17.dp)) {
+                        earlier.forEachIndexed { idx, row ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 64.dp)
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ToneTile(row.tone, AppIcons.Check)
+                                Spacer(Modifier.width(13.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (row.unread) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(c.accent)
+                                            )
+                                            Spacer(Modifier.width(7.dp))
+                                        }
+                                        Text(
+                                            text = row.title,
+                                            style = t.rowTitle.copy(
+                                                color = if (row.unread) c.ink else c.textSecondary
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = row.body,
+                                        style = t.meta.copy(fontSize = 11.sp, color = c.textMuted),
+                                        maxLines = 1
+                                    )
+                                }
+                                Text(
+                                    text = row.time,
+                                    style = t.meta.copy(fontSize = 11.sp, color = c.textFaint)
+                                )
+                            }
+                            if (idx < earlier.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(c.divider)
+                                )
+                            }
+                        }
+                    }
+                }
             }
-
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-private fun GroupHeader(label: String) {
+private fun SectionLabel(text: String) {
+    val c = FieldWorkTheme.colors
+    val t = FieldWorkTheme.type
     Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall.copy(
-            color = FieldWorkTheme.colors.textMuted,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp
-        )
+        text = text,
+        style = t.meta.copy(
+            fontSize = 10.sp,
+            letterSpacing = 0.08.em,
+            fontWeight = FontWeight(600),
+            color = c.textMuted
+        ),
+        modifier = Modifier.padding(horizontal = 20.dp)
     )
 }
 
 @Composable
-private fun NotificationRow(
-    icon: ImageVector,
-    tone: PillTone,
-    title: String,
-    body: String,
-    time: String,
-    timeBelow: Boolean,
-    isUnread: Boolean = false
-) {
+private fun NotificationCard(row: NotificationRowUi) {
     val c = FieldWorkTheme.colors
-    Row(
+    val t = FieldWorkTheme.type
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = if (timeBelow) Alignment.Top else Alignment.CenterVertically
+            .padding(horizontal = 20.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = c.surface,
+        border = BorderStroke(1.dp, c.border)
     ) {
-        IconTile(icon = icon, tone = tone, size = 40.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    color = if (isUnread) c.ink else c.textSecondary,
-                    fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold
+        Row(
+            modifier = Modifier.padding(horizontal = 17.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            ToneTile(row.tone, AppIcons.Bell)
+            Spacer(Modifier.width(13.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (row.unread) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(c.accent)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(
+                        text = row.title,
+                        style = t.rowTitle.copy(
+                            color = if (row.unread) c.ink else c.textSecondary
+                        ),
+                        maxLines = 2
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = row.body,
+                    style = t.body.copy(fontSize = 13.5.sp, lineHeight = 19.sp, color = c.textSecondary)
                 )
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium.copy(color = c.textMuted),
-                maxLines = if (timeBelow) 3 else 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (timeBelow) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = time,
-                    style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted)
+                    text = row.time,
+                    style = t.meta.copy(fontSize = 11.sp, color = c.textFaint)
                 )
             }
         }
-        if (!timeBelow) {
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = time,
-                style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted)
-            )
-        }
+    }
+}
+
+@Composable
+private fun ToneTile(tone: Int, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    val c = FieldWorkTheme.colors
+    val (bg, fg) = when (tone % 4) {
+        0 -> c.tileMint to c.onTileMint
+        1 -> c.warningBg to c.warningText
+        2 -> c.tileSky to c.onTileSky
+        else -> c.surfaceVariant to c.textMuted
+    }
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, null, tint = fg, modifier = Modifier.size(17.dp))
     }
 }

@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 
 private fun strokeIcon(
     name: String,
-    strokeWidth: Float = 1.8f,
+    strokeWidth: Float = 1.6f,
     builder: PathBuilder.() -> Unit
 ): ImageVector = ImageVector.Builder(
     name = name,
@@ -132,8 +132,41 @@ object AppIcons {
         }
     }
 
+    /** Open eye: the field is masked and tapping reveals it. */
+    val Eye: ImageVector by lazy {
+        strokeIcon("Eye") {
+            moveTo(2.5f, 12f)
+            curveTo(5.5f, 7f, 8.6f, 5f, 12f, 5f)
+            curveTo(15.4f, 5f, 18.5f, 7f, 21.5f, 12f)
+            curveTo(18.5f, 17f, 15.4f, 19f, 12f, 19f)
+            curveTo(8.6f, 19f, 5.5f, 17f, 2.5f, 12f); close()
+            moveTo(14.6f, 12f)
+            curveTo(14.6f, 10.6f, 13.4f, 9.4f, 12f, 9.4f)
+            curveTo(10.6f, 9.4f, 9.4f, 10.6f, 9.4f, 12f)
+            curveTo(9.4f, 13.4f, 10.6f, 14.6f, 12f, 14.6f)
+            curveTo(13.4f, 14.6f, 14.6f, 13.4f, 14.6f, 12f); close()
+        }
+    }
+
+    /** Eye with a stroke through it: the field is shown in plain text and tapping masks it again. */
+    val EyeOff: ImageVector by lazy {
+        strokeIcon("EyeOff") {
+            moveTo(2.5f, 12f)
+            curveTo(5.5f, 7f, 8.6f, 5f, 12f, 5f)
+            curveTo(15.4f, 5f, 18.5f, 7f, 21.5f, 12f)
+            curveTo(18.5f, 17f, 15.4f, 19f, 12f, 19f)
+            curveTo(8.6f, 19f, 5.5f, 17f, 2.5f, 12f); close()
+            moveTo(14.6f, 12f)
+            curveTo(14.6f, 10.6f, 13.4f, 9.4f, 12f, 9.4f)
+            curveTo(10.6f, 9.4f, 9.4f, 10.6f, 9.4f, 12f)
+            curveTo(9.4f, 13.4f, 10.6f, 14.6f, 12f, 14.6f)
+            curveTo(13.4f, 14.6f, 14.6f, 13.4f, 14.6f, 12f); close()
+            moveTo(4f, 20f); lineTo(20f, 4f)
+        }
+    }
+
     val Check: ImageVector by lazy {
-        strokeIcon("Check", strokeWidth = 2.2f) {
+        strokeIcon("Check") {
             moveTo(5f, 12.5f); lineTo(9.5f, 17f); lineTo(19f, 7.5f)
         }
     }
@@ -147,34 +180,54 @@ object AppIcons {
         }
     }
 
+    val InfoCircle: ImageVector by lazy {
+        strokeIcon("InfoCircle") {
+            moveTo(21f, 12f)
+            arcTo(9f, 9f, 0f, true, true, 3f, 12f)
+            arcTo(9f, 9f, 0f, true, true, 21f, 12f)
+            moveTo(12f, 11f); lineTo(12f, 16f)
+            moveTo(12f, 8f); lineTo(12f, 8.01f)
+        }
+    }
+
+    val AlertCircle: ImageVector by lazy {
+        strokeIcon("AlertCircle") {
+            moveTo(21f, 12f)
+            arcTo(9f, 9f, 0f, true, true, 3f, 12f)
+            arcTo(9f, 9f, 0f, true, true, 21f, 12f)
+            moveTo(12f, 8f); lineTo(12f, 12.5f)
+            moveTo(12f, 16f); lineTo(12f, 16.01f)
+        }
+    }
+
     val ChevronLeft: ImageVector by lazy {
-        strokeIcon("ChevronLeft", strokeWidth = 2.1f) {
+        strokeIcon("ChevronLeft") {
             moveTo(15f, 6f); lineTo(9f, 12f); lineTo(15f, 18f)
         }
     }
 
     val ChevronRight: ImageVector by lazy {
-        strokeIcon("ChevronRight", strokeWidth = 2.0f) {
+        strokeIcon("ChevronRight") {
             moveTo(9f, 6f); lineTo(15f, 12f); lineTo(9f, 18f)
         }
     }
 
     val Close: ImageVector by lazy {
-        strokeIcon("Close", strokeWidth = 2.0f) {
+        strokeIcon("Close") {
             moveTo(6f, 6f); lineTo(18f, 18f)
             moveTo(18f, 6f); lineTo(6f, 18f)
         }
     }
 
     val Plus: ImageVector by lazy {
-        strokeIcon("Plus", strokeWidth = 2.1f) {
+        strokeIcon("Plus") {
             moveTo(12f, 5f); lineTo(12f, 19f)
             moveTo(5f, 12f); lineTo(19f, 12f)
         }
     }
 
     val Minus: ImageVector by lazy {
-        strokeIcon("Minus", strokeWidth = 2.1f) {
+        strokeIcon("Minus") {
             moveTo(5f, 12f); lineTo(19f, 12f)
         }
     }

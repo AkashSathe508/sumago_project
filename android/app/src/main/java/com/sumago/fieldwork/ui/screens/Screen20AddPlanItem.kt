@@ -1,8 +1,10 @@
 package com.sumago.fieldwork.ui.screens
 
+import androidx.compose.ui.draw.clip
+import com.sumago.fieldwork.ui.components.AppIcons
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,62 +18,66 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.sizeIn
+import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.sumago.fieldwork.ui.components.AppIcons
+import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.ui.components.BackTopBar
+import com.sumago.fieldwork.ui.components.FieldMap
 import com.sumago.fieldwork.ui.components.GroupedCard
 import com.sumago.fieldwork.ui.components.PrimaryButton
-import com.sumago.fieldwork.ui.components.StyledMapCanvas
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
 @Composable
 fun Screen20AddPlanItem(
-    selectedPlaceName: String,
-    selectedPlaceSubtitle: String,
+    selectedPlaceName: String?,
+    siteDistanceLabel: String? = null,
+    siteLat: Double? = null,
+    siteLon: Double? = null,
     onBack: () -> Unit,
     onChangePlace: () -> Unit,
-    onSave: (title: String, placeName: String, plannedTime: String, estimate: String, note: String) -> Unit
+    onSave: (title: String, note: String) -> Unit,
+    onDirtyChange: (Boolean) -> Unit = {}
 ) {
     val c = FieldWorkTheme.colors
     val sp = FieldWorkTheme.spacing
+    val t = FieldWorkTheme.type
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     var title by rememberSaveable { mutableStateOf("") }
     var plannedTime by rememberSaveable { mutableStateOf("") }
-    var estimate by rememberSaveable { mutableStateOf("") }
+    var estimateMinutes by rememberSaveable { mutableIntStateOf(60) }
     var note by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(title, plannedTime, note) {
+        onDirtyChange(title.isNotBlank() || plannedTime.isNotBlank() || note.isNotBlank())
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
-            .statusBarsPadding()
+            .safeTopInset()
             .navigationBarsPadding()
             .imePadding()
     ) {
-        BackTopBar(title = "Add plan item", onBack = onBack)
+        BackTopBar(title = "Add plan item", onBack = onBack, topPadding = 3.dp)
 
         Column(
             modifier = Modifier
@@ -79,265 +85,217 @@ fun Screen20AddPlanItem(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = sp.screenHorizontal)
         ) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(sp.tight))
 
             FieldLabel("What will you do?")
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = c.surface,
-                border = BorderStroke(1.dp, c.border)
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    BasicTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
-                        cursorBrush = SolidColor(c.primary),
-                        modifier = Modifier.fillMaxWidth(),
-                        decorationBox = { inner ->
-                            if (title.isEmpty()) {
-                                Text(
-                                    text = "Material check at godown",
-                                    style = MaterialTheme.typography.bodyLarge.copy(color = c.textMuted)
-                                )
-                            }
-                            inner()
-                        }
-                    )
-                }
-            }
+            Spacer(Modifier.height(sp.tight))
+            SimpleInputField(value = title, onValueChange = { title = it }, hint = "Material check at godown")
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(sp.group))
 
             FieldLabel("Place")
-            Spacer(Modifier.height(8.dp))
-
-            GroupedCard(cornerRadius = 18.dp) {
+            Spacer(Modifier.height(sp.tight))
+            GroupedCard {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(146.dp)
+                        .height(132.dp)
                 ) {
-                    StyledMapCanvas(
+                    FieldMap(
                         modifier = Modifier.fillMaxSize(),
-                        showRoute = false,
-                        showWater = true
-                    ) {
-                        Text(
-                            text = "Ambad Link Rd",
-                            style = MaterialTheme.typography.labelSmall.copy(color = c.mapLabel),
-                            modifier = Modifier.padding(top = 34.dp, start = 122.dp)
-                        )
-                        Text(
-                            text = "Satpur MIDC",
-                            style = MaterialTheme.typography.labelSmall.copy(color = c.mapLabel),
-                            modifier = Modifier.padding(top = 98.dp, start = 28.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(c.blueBg)
-                                .border(3.dp, c.white, CircleShape)
-                        )
-                    }
+                        points = if (siteLat != null && siteLon != null) {
+                            listOf(
+                                com.sumago.fieldwork.ui.components.MapPoint(
+                                    id = "site",
+                                    latitude = siteLat,
+                                    longitude = siteLon,
+                                    label = selectedPlaceName ?: "Site"
+                                )
+                            )
+                        } else {
+                            emptyList()
+                        },
+                        emptyMessage = if (selectedPlaceName.isNullOrBlank()) "No place selected" else null,
+                        showControls = false,
+                        showAttribution = false
+                    )
                 }
+                // Licence term, kept visible but under the preview instead of across it.
+                Text(
+                    text = "OpenFreeMap · OpenStreetMap contributors",
+                    style = t.meta.copy(fontSize = 8.5.sp, color = c.textFaint),
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp)
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = selectedPlaceName,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                color = c.ink,
-                                fontWeight = FontWeight.Bold
+                            text = selectedPlaceName ?: "Select place",
+                            style = t.rowTitle.copy(
+                                color = if (selectedPlaceName.isNullOrBlank()) c.textFaint else c.ink
                             )
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = selectedPlaceSubtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted)
-                        )
+                        if (!selectedPlaceName.isNullOrBlank() && !siteDistanceLabel.isNullOrBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = siteDistanceLabel,
+                                style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
+                            )
+                        }
                     }
-                    Text(
-                        text = "Change",
-                        style = MaterialTheme.typography.titleSmall.copy(color = c.primary),
-                        modifier = Modifier.clickable(onClick = onChangePlace)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(onClick = onChangePlace),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Text(text = "Change", style = t.chip.copy(color = c.accent))
+                    }
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(sp.group))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(sp.sibling)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     FieldLabel("Planned time")
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(sp.tight))
+                    // Real time picker: tapping opens the platform clock and fills HH:mm.
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp),
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { openTimePicker(context, plannedTime) { plannedTime = it } },
                         shape = RoundedCornerShape(14.dp),
                         color = c.surface,
-                        border = BorderStroke(1.dp, c.border)
+                        border = BorderStroke(1.dp, c.controlBorder)
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            BasicTextField(
-                                value = plannedTime,
-                                onValueChange = { plannedTime = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
-                                cursorBrush = SolidColor(c.primary),
-                                modifier = Modifier.weight(1f),
-                                decorationBox = { inner ->
-                                    if (plannedTime.isEmpty()) {
-                                        Text(
-                                            text = "12:00",
-                                            style = MaterialTheme.typography.bodyLarge.copy(color = c.textMuted)
-                                        )
-                                    }
-                                    inner()
-                                }
+                            Text(
+                                text = plannedTime.ifBlank { "Set time" },
+                                style = t.rowTitle.copy(
+                                    color = if (plannedTime.isBlank()) c.textFaint else c.ink
+                                ),
+                                modifier = Modifier.weight(1f)
                             )
                             Icon(
                                 imageVector = AppIcons.Clock,
                                 contentDescription = null,
-                                tint = c.textSecondary,
-                                modifier = Modifier.size(18.dp)
+                                tint = c.textMuted,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     FieldLabel("Estimate")
-                    Spacer(Modifier.height(8.dp))
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        color = c.surface,
-                        border = BorderStroke(1.dp, c.border)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            BasicTextField(
-                                value = estimate,
-                                onValueChange = { estimate = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
-                                cursorBrush = SolidColor(c.primary),
-                                modifier = Modifier.weight(1f),
-                                decorationBox = { inner ->
-                                    if (estimate.isEmpty()) {
-                                        Text(
-                                            text = "1h 00m",
-                                            style = MaterialTheme.typography.bodyLarge.copy(color = c.textMuted)
-                                        )
-                                    }
-                                    inner()
-                                }
-                            )
-                            Icon(
-                                imageVector = AppIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = c.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    Spacer(Modifier.height(sp.tight))
+                    EstimateStepper(
+                        minutes = estimateMinutes,
+                        onDelta = { d -> estimateMinutes = (estimateMinutes + d).coerceIn(0, 600) }
+                    )
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(sp.sibling))
 
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.textSecondary)) {
-                        append("Note for the manager ")
-                    }
-                    withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = c.textMuted)) {
-                        append("(optional)")
-                    }
-                },
-                style = MaterialTheme.typography.titleSmall
-            )
-            Spacer(Modifier.height(8.dp))
+            FieldLabel("Note for the manager (optional)")
+            Spacer(Modifier.height(sp.tight))
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(94.dp),
-                shape = RoundedCornerShape(16.dp),
+                    .height(88.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = c.surface,
-                border = BorderStroke(1.dp, c.border)
+                border = BorderStroke(1.dp, c.controlBorder)
             ) {
                 BasicTextField(
                     value = note,
                     onValueChange = { note = it },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
-                    cursorBrush = SolidColor(c.primary),
+                    textStyle = t.body.copy(color = c.ink),
+                    cursorBrush = SolidColor(c.accent),
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
+                        .padding(14.dp),
                     decorationBox = { inner ->
                         if (note.isEmpty()) {
-                            Text(
-                                text = "Cement bags and steel for Block B",
-                                style = MaterialTheme.typography.bodyLarge.copy(color = c.textMuted)
-                            )
+                            Text(text = "Optional", style = t.body.copy(color = c.textFaint))
                         }
                         inner()
                     }
                 )
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(sp.group))
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = sp.screenHorizontal, vertical = 14.dp)
+                .padding(horizontal = sp.screenHorizontal, vertical = 12.dp)
         ) {
-            PrimaryButton(
-                text = "Save to today's plan",
-                enabled = title.isNotBlank(),
-                onClick = {
-                    onSave(
-                        title.trim(),
-                        selectedPlaceName,
-                        plannedTime.trim(),
-                        estimate.trim(),
-                        note.trim()
-                    )
-                }
+            PrimaryButton(text = "Save to today's plan", enabled = title.isNotBlank(), onClick = { onSave(title, note) })
+        }
+    }
+}
+
+/** Opens the platform clock; the chosen time is written back as HH:mm. */
+private fun openTimePicker(context: android.content.Context, current: String, onPicked: (String) -> Unit) {
+    val parts = current.split(":")
+    val hour = parts.getOrNull(0)?.toIntOrNull() ?: 9
+    val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
+    android.app.TimePickerDialog(
+        context,
+        { _, h, m -> onPicked(String.format(java.util.Locale.US, "%02d:%02d", h, m)) },
+        hour,
+        minute,
+        true
+    ).show()
+}
+
+/** Estimate in 15-minute steps, shown the way the mockup prints it ("1h 00m"). */
+@Composable
+private fun EstimateStepper(minutes: Int, onDelta: (Int) -> Unit) {
+    val c = FieldWorkTheme.colors
+    val t = FieldWorkTheme.type
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = c.surface,
+        border = BorderStroke(1.dp, c.controlBorder)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clickable { onDelta(-15) },
+                contentAlignment = Alignment.Center
+            ) { Text("\u2212", style = t.rowTitle.copy(color = c.textMuted)) }
+            Text(
+                text = if (minutes >= 60) "${minutes / 60}h ${String.format(java.util.Locale.US, "%02d", minutes % 60)}m" else "${minutes}m",
+                style = t.rowTitle.copy(color = c.ink),
+                modifier = Modifier.weight(1f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clickable { onDelta(15) },
+                contentAlignment = Alignment.Center
+            ) { Text("+", style = t.rowTitle.copy(color = c.accent)) }
         }
     }
 }

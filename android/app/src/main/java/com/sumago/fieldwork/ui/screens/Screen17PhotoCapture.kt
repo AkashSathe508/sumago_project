@@ -1,7 +1,5 @@
 package com.sumago.fieldwork.ui.screens
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,206 +14,176 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.sumago.fieldwork.R
+import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.ui.components.AppIcons
-import com.sumago.fieldwork.ui.components.PillTone
-import com.sumago.fieldwork.ui.components.StatusPill
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
+/**
+ * 17 Photo capture. The viewfinder is the camera surface, which is not drawn here; the chrome is:
+ * close circle and site pill on top, GPS lock pill, gallery and shutter row, and the caption.
+ */
 @Composable
 fun Screen17PhotoCapture(
+    siteName: String?,
+    accuracyM: Double? = null,
     onClose: () -> Unit,
-    onShutterClick: () -> Unit
+    onPhotoReady: (java.io.File) -> Unit,
+    onCaptureFailed: (String) -> Unit = {}
 ) {
     val c = FieldWorkTheme.colors
+    val t = FieldWorkTheme.type
+    val backdrop = Color(0xFF1B2634)
+    val triggerState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
+    val captureTrigger = triggerState.value
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Full-bleed site photo background
-        Image(
-            painter = painterResource(id = R.drawable.photo_capture_bg),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+    Box(modifier = Modifier.fillMaxSize().background(backdrop)) {
+        // The real camera fills the screen; the chrome below sits on top of it. A capture that
+        // produces nothing is reported, never swallowed.
+        com.sumago.fieldwork.ui.SelfieCamera(
+            modifier = Modifier.fillMaxSize(),
+            captureTrigger = captureTrigger,
+            onCaptured = { f -> onPhotoReady(f) },
+            onError = { e -> onCaptureFailed(e) }
         )
-
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Floating Top Bar
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeTopInset()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
+                Box(
                     modifier = Modifier
                         .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x33FFFFFF))
                         .clickable(onClick = onClose),
-                    shape = RoundedCornerShape(12.dp),
-                    color = c.cameraControlBg,
-                    border = BorderStroke(1.dp, c.cameraControlBorder)
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = AppIcons.Close,
-                            contentDescription = "Close",
-                            tint = c.cameraText,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(AppIcons.Close, "Close", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
-
-                Surface(
-                    shape = RoundedCornerShape(FieldWorkTheme.radii.pill),
-                    color = c.white.copy(alpha = 0.92f)
+                Spacer(Modifier.width(12.dp))
+                Row(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(Color(0x33FFFFFF))
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.MapPin,
-                            contentDescription = null,
-                            tint = c.cameraTop,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Block B, floor 2",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = c.cameraTop,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
+                    Icon(AppIcons.MapPin, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = siteName ?: "Site",
+                        style = t.meta.copy(fontSize = 11.sp, color = Color.White)
+                    )
                 }
-
-                Surface(
-                    modifier = Modifier.size(40.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = c.cameraControlBg,
-                    border = BorderStroke(1.dp, c.cameraControlBorder)
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x33FFFFFF)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = AppIcons.Grid,
-                            contentDescription = "Grid",
-                            tint = c.cameraText,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(AppIcons.Grid, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
 
             Spacer(Modifier.weight(1f))
 
-            // Bottom Sheet
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = c.surface
+            // The bottom chrome sits on a themed sheet: white in light, the app surface in dark,
+            // exactly as the mockup has it. The viewfinder behind stays dark because it is the photo.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(c.surface)
+                    .navigationBarsPadding()
+                    .padding(top = 20.dp, bottom = 16.dp)
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 22.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(38.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(c.sheetHandle)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF3ECF8E))
                     )
-                    Spacer(Modifier.height(16.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        StatusPill(
-                            text = "GPS locked",
-                            tone = PillTone.Green,
-                            leadingIcon = AppIcons.Crosshair
-                        )
-                        Text(
-                            text = "18.5089, 73.9260 · ±3 m",
-                            style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted)
-                        )
-                    }
-
-                    Spacer(Modifier.height(20.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.photo_site_2),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    width = 4.dp,
-                                    color = if (c.isDark) c.primary else c.ink,
-                                    shape = CircleShape
-                                )
-                                .clickable(onClick = onShutterClick)
-                                .padding(6.dp)
-                                .clip(CircleShape)
-                                .background(c.surface)
-                        )
-
-                        Image(
-                            painter = painterResource(id = R.drawable.photo_site_1),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                        )
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Saved with location, time and the work log it belongs to",
-                        style = MaterialTheme.typography.bodySmall.copy(color = c.textMuted),
-                        textAlign = TextAlign.Center
+                        // No fix is plumbed into this screen, so no accuracy is invented here.
+                        text = if (accuracyM != null) {
+                            "GPS locked · ±" + accuracyM.toInt() + " m"
+                        } else {
+                            "No GPS fix yet"
+                        },
+                        style = t.meta.copy(fontSize = 11.sp, color = c.textSecondary)
                     )
-
-                    Spacer(Modifier.height(6.dp))
                 }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c.border)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(74.dp)
+                            .clip(CircleShape)
+                            .border(3.dp, c.ink, CircleShape)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(c.surface)
+                            .clickable { triggerState.value = triggerState.value + 1 }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c.border),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(AppIcons.Image, null, tint = c.textMuted, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "Saved with location, time and the work log it belongs to",
+                    style = t.meta.copy(fontSize = 11.sp, color = c.textMuted),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 28.dp, end = 28.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
             }
         }
     }
