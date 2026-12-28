@@ -2,17 +2,13 @@ import { createContext, useContext } from 'react';
 
 export const AuthContext = createContext(null);
 
-/**
- * Explicitly labelled development-only UI placeholder identity used exclusively
- * during Phase 1 preview when Supabase Auth is not yet configured.
- * This never authenticates API calls or bypasses backend authorization.
- */
-export const DEV_PREVIEW_IDENTITY = Object.freeze({
-  isPlaceholder: true,
-  full_name: 'User Name',
-  designation: 'Designation',
-  role: 'manager',
-  initials: 'U',
+export const AUTH_STATUS = Object.freeze({
+  INITIALIZING: 'initializing',
+  UNAUTHENTICATED: 'unauthenticated',
+  LOADING_PROFILE: 'loading_profile',
+  AUTHORIZED: 'authorized',
+  PROFILE_UNAVAILABLE: 'profile_unavailable',
+  ERROR: 'error',
 });
 
 export function useAuth() {

@@ -1,19 +1,48 @@
 import axios from 'axios';
-import { getSupabaseAccessToken } from './supabaseClient';
+import {
+  getSupabaseAccessToken,
+  refreshSupabaseAccessToken,
+} from './supabaseClient';
 
 const DEFAULT_API_BASE_URL = 'http://localhost:5000';
+const IDEMPOTENT_METHODS = new Set(['get', 'head', 'options']);
 
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.trim() || DEFAULT_API_BASE_URL;
 
 export class ApiError extends Error {
-  constructor(message, { status = 500, invalidFields = null, raw = null } = {}) {
+  constructor(
+    message,
+    { status = 500, invalidFields = null, raw = null, code = null } = {}
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.invalidFields = invalidFields;
     this.raw = raw;
+    this.code = code;
   }
+}
+
+let refreshInFlightPromise = null;
+let sessionInvalidatedHandler = null;
+let forbiddenHandler = null;
+
+export function configureApiAuthHandlers({
+  onSessionInvalidated = null,
+  onForbidden = null,
+} = {}) {
+  sessionInvalidatedHandler = onSessionInvalidated;
+  forbiddenHandler = onForbidden;
+}
+
+async function refreshAccessTokenSingleFlight() {
+  if (!refreshInFlightPromise) {
+    refreshInFlightPromise = refreshSupabaseAccessToken().finally(() => {
+      refreshInFlightPromise = null;
+    });
+  }
+  return refreshInFlightPromise;
 }
 
 export const apiClient = axios.create({
@@ -25,15 +54,22 @@ export const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use(async (config) => {
-  const token = await getSupabaseAccessToken();
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+  if (!config._skipAuthToken) {
+    const token = await getSupabaseAccessToken();
+    if (token) {
+      config.headers = config.headers || {};
+      config.headers.Authorization = `Bearer ${token}`;
+    } else if (config.headers?.Authorization) {
+      delete config.headers.Authorization;
+    }
   }
 
   // Let the browser set multipart/form-data boundaries automatically for FormData
   if (config.data instanceof FormData) {
-    delete config.headers['Content-Type'];
-  } else if (config.data !== undefined && !config.headers['Content-Type']) {
+    if (config.headers) {
+      delete config.headers['Content-Type'];
+    }
+  } else if (config.data !== undefined && config.headers && !config.headers['Content-Type']) {
     config.headers['Content-Type'] = 'application/json';
   }
 
@@ -43,7 +79,33 @@ apiClient.interceptors.request.use(async (config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
+    const originalRequest = error?.config || {};
     const status = error?.response?.status ?? 0;
+    const method = String(originalRequest.method || 'get').toLowerCase();
+
+    // Controlled 401 handling: never loop, never blindly replay non-idempotent mutations
+    if (status === 401 && !originalRequest._authRetried) {
+      originalRequest._authRetried = true;
+
+      if (IDEMPOTENT_METHODS.has(method)) {
+        const refreshedToken = await refreshAccessTokenSingleFlight();
+        if (refreshedToken) {
+          originalRequest._skipAuthToken = true;
+          originalRequest.headers = originalRequest.headers || {};
+          originalRequest.headers.Authorization = `Bearer ${refreshedToken}`;
+          return apiClient(originalRequest);
+        }
+      }
+
+      if (typeof sessionInvalidatedHandler === 'function') {
+        await sessionInvalidatedHandler();
+      }
+    } else if (status === 401 && originalRequest._authRetried) {
+      if (typeof sessionInvalidatedHandler === 'function') {
+        await sessionInvalidatedHandler();
+      }
+    }
+
     let payload = error?.response?.data;
 
     // Parse JSON error payloads returned inside a blob response (e.g. failed export)
@@ -66,13 +128,18 @@ apiClient.interceptors.response.use(
       ? payload.invalidFields
       : null;
 
-    return Promise.reject(
-      new ApiError(message, {
-        status,
-        invalidFields,
-        raw: payload || error,
-      })
-    );
+    const apiError = new ApiError(message, {
+      status,
+      invalidFields,
+      raw: payload || error,
+      code: status === 401 ? 'UNAUTHORIZED' : status === 403 ? 'FORBIDDEN' : null,
+    });
+
+    if (status === 403 && typeof forbiddenHandler === 'function') {
+      forbiddenHandler(apiError);
+    }
+
+    return Promise.reject(apiError);
   }
 );
 
@@ -132,4 +199,12 @@ export async function apiDownload(url, fallbackFilename = 'download', config = {
   URL.revokeObjectURL(blobUrl);
 
   return { filename, size: response.data.size };
+}
+
+/**
+ * Token-compatibility check against Express middleware (`authenticateUser`).
+ * Returns { id, email } only; does NOT prove public.profiles or Module 3 role authorization.
+ */
+export async function verifyBackendAuthCheck() {
+  return apiGet('/api/helpdesk/auth-check');
 }

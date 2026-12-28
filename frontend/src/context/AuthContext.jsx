@@ -1,11 +1,103 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
-import { AuthContext, DEV_PREVIEW_IDENTITY } from './useAuth';
+import { resolveCurrentUserProfile } from '../lib/profileProvider';
+import { configureApiAuthHandlers } from '../lib/apiClient';
+import { getRoleCapabilities, getRoleLabel } from '../lib/rbac';
+import { AUTH_STATUS, AuthContext } from './useAuth';
 
 export function AuthProvider({ children }) {
+  const queryClient = useQueryClient();
+
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
-  const [isLoading, setIsLoading] = useState(isSupabaseConfigured);
+  const [authStatus, setAuthStatus] = useState(() =>
+    isSupabaseConfigured
+      ? AUTH_STATUS.INITIALIZING
+      : AUTH_STATUS.UNAUTHENTICATED
+  );
+  const [authError, setAuthError] = useState(null);
+  const [profileError, setProfileError] = useState(null);
+  const [isRecoverySession, setIsRecoverySession] = useState(false);
+
+  const requestSeqRef = useRef(0);
+  const previousUserIdRef = useRef(null);
+
+  const clearCachedUserState = useCallback(() => {
+    queryClient.clear();
+  }, [queryClient]);
+
+  const hydrateSessionAndProfile = useCallback(
+    async (nextSession) => {
+      const seq = ++requestSeqRef.current;
+      const nextUserId = nextSession?.user?.id ?? null;
+
+      if (previousUserIdRef.current !== nextUserId) {
+        clearCachedUserState();
+        previousUserIdRef.current = nextUserId;
+      }
+
+      if (!nextSession?.user) {
+        setSession(null);
+        setProfile(null);
+        setProfileError(null);
+        setAuthError(null);
+        setAuthStatus(AUTH_STATUS.UNAUTHENTICATED);
+        return;
+      }
+
+      setSession(nextSession);
+      setAuthError(null);
+      setProfileError(null);
+      setAuthStatus(AUTH_STATUS.LOADING_PROFILE);
+
+      const resolution = await resolveCurrentUserProfile(nextSession.user);
+
+      // Ignore stale async completion if another auth transition happened
+      if (seq !== requestSeqRef.current) return;
+
+      if (resolution.status === 'resolved' && resolution.profile) {
+        setProfile(resolution.profile);
+        setProfileError(null);
+        setAuthStatus(AUTH_STATUS.AUTHORIZED);
+      } else {
+        setProfile(null);
+        setProfileError({
+          reason: resolution.reason,
+          message: resolution.message,
+        });
+        setAuthStatus(AUTH_STATUS.PROFILE_UNAVAILABLE);
+      }
+    },
+    [clearCachedUserState]
+  );
+
+  const signOut = useCallback(async () => {
+    requestSeqRef.current += 1;
+    setIsRecoverySession(false);
+    setSession(null);
+    setProfile(null);
+    setProfileError(null);
+    setAuthError(null);
+    setAuthStatus(AUTH_STATUS.UNAUTHENTICATED);
+    previousUserIdRef.current = null;
+    clearCachedUserState();
+
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => {});
+    }
+  }, [clearCachedUserState]);
+
+  useEffect(() => {
+    configureApiAuthHandlers({
+      onSessionInvalidated: async () => {
+        await signOut();
+      },
+    });
+    return () => {
+      configureApiAuthHandlers({});
+    };
+  }, [signOut]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
@@ -14,73 +106,109 @@ export function AuthProvider({ children }) {
 
     let isMounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!isMounted) return;
-      setSession(data?.session ?? null);
-      setIsLoading(false);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!isMounted) return;
+        if (error) {
+          setAuthError('Unable to restore your authentication session.');
+          setAuthStatus(AUTH_STATUS.ERROR);
+          return;
+        }
+        hydrateSessionAndProfile(data?.session ?? null);
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setAuthError('Authentication service initialization failed.');
+        setAuthStatus(AUTH_STATUS.ERROR);
+      });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession ?? null);
-      if (!nextSession) {
-        setProfile(null);
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!isMounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsRecoverySession(true);
+      } else if (event === 'SIGNED_OUT') {
+        setIsRecoverySession(false);
       }
+      hydrateSessionAndProfile(nextSession ?? null);
     });
 
     return () => {
       isMounted = false;
       subscription?.unsubscribe();
     };
-  }, []);
+  }, [hydrateSessionAndProfile]);
+
+  const retryProfileResolution = useCallback(async () => {
+    if (!session?.user) return;
+    await hydrateSessionAndProfile(session);
+  }, [hydrateSessionAndProfile, session]);
 
   const value = useMemo(() => {
     const isAuthenticated = Boolean(session?.access_token);
-    const isPreviewMode = !isSupabaseConfigured;
+    const isLoading =
+      authStatus === AUTH_STATUS.INITIALIZING ||
+      authStatus === AUTH_STATUS.LOADING_PROFILE;
     const effectiveRole =
-      profile?.role || (isPreviewMode ? DEV_PREVIEW_IDENTITY.role : null);
+      authStatus === AUTH_STATUS.AUTHORIZED ? profile?.role ?? null : null;
+
+    const capabilities = getRoleCapabilities(effectiveRole);
 
     return {
+      authStatus,
       isSupabaseConfigured,
-      isPreviewMode,
       isAuthenticated,
+      isAuthorized: authStatus === AUTH_STATUS.AUTHORIZED,
       isLoading,
+      isRecoverySession,
       session,
       user: session?.user ?? null,
       profile,
-      setProfile,
-      displayIdentity: profile
-        ? {
-            isPlaceholder: false,
-            full_name: profile.full_name,
-            designation: profile.department || profile.role,
-            role: profile.role,
-            initials: (profile.full_name || 'U').trim().charAt(0).toUpperCase(),
-          }
-        : isPreviewMode
-          ? DEV_PREVIEW_IDENTITY
+      authError,
+      profileError,
+      capabilities,
+      displayIdentity:
+        authStatus === AUTH_STATUS.AUTHORIZED && profile
+          ? {
+              full_name: profile.full_name || profile.email || 'Platform User',
+              designation: profile.department || getRoleLabel(profile.role),
+              role: profile.role,
+              initials: (profile.full_name || profile.email || 'U')
+                .trim()
+                .charAt(0)
+                .toUpperCase(),
+            }
           : {
-              isPlaceholder: true,
-              full_name: 'Signed-out User',
-              designation: 'Authentication Required',
+              full_name: session?.user?.email || 'Account User',
+              designation:
+                authStatus === AUTH_STATUS.PROFILE_UNAVAILABLE
+                  ? 'Profile Unavailable'
+                  : 'Authentication Required',
               role: null,
-              initials: '?',
+              initials: (session?.user?.email || 'A').charAt(0).toUpperCase(),
             },
       hasRole: (allowedRoles = []) => {
         if (!allowedRoles.length) return true;
         if (!effectiveRole) return false;
         return allowedRoles.includes(effectiveRole);
       },
-      signOut: async () => {
-        if (supabase) {
-          await supabase.auth.signOut();
-        }
-        setSession(null);
-        setProfile(null);
-      },
+      retryProfileResolution,
+      signOut,
+      clearCachedUserState,
     };
-  }, [session, profile, isLoading]);
+  }, [
+    authStatus,
+    session,
+    profile,
+    authError,
+    profileError,
+    isRecoverySession,
+    retryProfileResolution,
+    signOut,
+    clearCachedUserState,
+  ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

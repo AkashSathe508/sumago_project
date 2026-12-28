@@ -11,6 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
+import { MODULE_3_MANAGEMENT_ROLES, MODULE_3_ROLES } from '../lib/rbac';
+import { PlatformLogoMark } from './PlatformLogoMark';
 
 const PRIMARY_NAV_ITEMS = [
   {
@@ -25,22 +27,21 @@ const PRIMARY_NAV_ITEMS = [
     label: 'Field Work',
     to: '/field-work',
     icon: MapPin,
-    allowedRoles: ['admin', 'manager', 'employee'],
+    allowedRoles: [],
   },
   {
     id: 'meetings',
     label: 'Meetings',
     to: '/meetings',
     icon: Video,
-    allowedRoles: ['admin', 'manager', 'employee'],
+    allowedRoles: [],
   },
   {
     id: 'helpdesk',
     label: 'Helpdesk & Tasks',
     to: '/helpdesk',
     icon: CheckSquare,
-    allowedRoles: ['admin', 'manager', 'employee'],
-    matchPrefix: '/helpdesk',
+    allowedRoles: MODULE_3_ROLES,
   },
   {
     id: 'spardha-pariksha',
@@ -57,14 +58,14 @@ const SECONDARY_NAV_ITEMS = [
     label: 'Reports',
     to: '/helpdesk/reports',
     icon: BarChart2,
-    allowedRoles: ['admin', 'manager'],
+    allowedRoles: MODULE_3_MANAGEMENT_ROLES,
   },
   {
     id: 'users',
     label: 'Users',
     to: '/users',
     icon: User,
-    allowedRoles: ['admin', 'manager'],
+    allowedRoles: MODULE_3_MANAGEMENT_ROLES,
   },
   {
     id: 'settings',
@@ -74,32 +75,6 @@ const SECONDARY_NAV_ITEMS = [
     allowedRoles: [],
   },
 ];
-
-function PlatformLogoMark() {
-  return (
-    <svg
-      width="32"
-      height="34"
-      viewBox="0 0 36 38"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      {/* Top white layer */}
-      <path d="M18 2L33 10L18 18L3 10L18 2Z" fill="#FFFFFF" />
-      {/* Middle light-blue layer */}
-      <path
-        d="M3 16.5L18 24.5L33 16.5L33 19.5L18 27.5L3 19.5V16.5Z"
-        fill="#70AED0"
-      />
-      {/* Bottom warm gold layer */}
-      <path
-        d="M3 23.5L18 31.5L33 23.5V26.5L18 34.5L3 26.5V23.5Z"
-        fill="#E0C88F"
-      />
-    </svg>
-  );
-}
 
 export function Sidebar({ isOpen = false, onClose }) {
   const location = useLocation();
@@ -146,7 +121,6 @@ export function Sidebar({ isOpen = false, onClose }) {
 
   return (
     <>
-      {/* Mobile / tablet backdrop */}
       {isOpen && (
         <div
           className="fixed inset-0 z-30 bg-slate-900/50 lg:hidden"
@@ -168,7 +142,7 @@ export function Sidebar({ isOpen = false, onClose }) {
             onClick={() => onClose?.()}
             className="flex items-center gap-2.5 focus:outline-none"
           >
-            <PlatformLogoMark />
+            <PlatformLogoMark width={32} height={34} />
             <div className="leading-[1.15]">
               <p className="text-[14px] font-bold tracking-tight text-white">
                 Unified

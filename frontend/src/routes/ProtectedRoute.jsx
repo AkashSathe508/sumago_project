@@ -1,35 +1,87 @@
-import { useAuth } from '../context/useAuth';
-import { ErrorState } from '../common/ErrorState';
+import { Navigate, useLocation } from 'react-router-dom';
+import { AUTH_STATUS, useAuth } from '../context/useAuth';
 import { LoadingState } from '../common/LoadingState';
+import { ErrorState } from '../common/ErrorState';
+import { ProfileUnavailableState } from '../common/ProfileUnavailableState';
 
 /**
- * Route-level authorization guard prepared for Supabase Auth + public.profiles roles.
- * In Phase 1 preview mode (when Supabase env vars are absent), renders routes cleanly
- * using DEV_PREVIEW_IDENTITY without calling protected backend APIs.
+ * Route-level authentication & RBAC guard.
+ *
+ * Behaviour by AuthContext state:
+ * - initializing / loading_profile -> LoadingState (no flash of protected content)
+ * - unauthenticated -> redirect to /login preserving requested path
+ * - profile_unavailable -> explicit account-configuration screen (retry / sign out)
+ * - error -> ErrorState
+ * - unauthorized role -> redirect to /unauthorized
+ * - authorized -> render children
  */
 export function ProtectedRoute({ allowedRoles = [], children }) {
-  const { isLoading, isPreviewMode, isAuthenticated, hasRole } = useAuth();
+  const location = useLocation();
+  const {
+    authStatus,
+    user,
+    authError,
+    profileError,
+    hasRole,
+    retryProfileResolution,
+    signOut,
+  } = useAuth();
 
-  if (isLoading) {
-    return <LoadingState message="Checking session..." />;
+  if (
+    authStatus === AUTH_STATUS.INITIALIZING ||
+    authStatus === AUTH_STATUS.LOADING_PROFILE
+  ) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F6F8] p-6">
+        <div className="w-full max-w-md">
+          <LoadingState
+            message={
+              authStatus === AUTH_STATUS.LOADING_PROFILE
+                ? 'Verifying user profile and permissions...'
+                : 'Initializing authentication session...'
+            }
+            rows={3}
+          />
+        </div>
+      </div>
+    );
   }
 
-  if (!isPreviewMode && !isAuthenticated) {
+  if (authStatus === AUTH_STATUS.UNAUTHENTICATED) {
+    const requestedPath = `${location.pathname}${location.search || ''}`;
     return (
-      <ErrorState
-        title="Authentication Required"
-        message="Sign in with your platform account once Supabase Auth is configured in frontend/.env."
+      <Navigate to="/login" state={{ from: requestedPath }} replace />
+    );
+  }
+
+  if (authStatus === AUTH_STATUS.PROFILE_UNAVAILABLE) {
+    return (
+      <ProfileUnavailableState
+        userEmail={user?.email}
+        reason={profileError?.reason}
+        message={profileError?.message}
+        onRetry={retryProfileResolution}
+        onSignOut={signOut}
       />
+    );
+  }
+
+  if (authStatus === AUTH_STATUS.ERROR) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F6F8] p-6">
+        <div className="w-full max-w-md">
+          <ErrorState
+            title="Authentication Error"
+            message={authError || 'Unable to verify your session.'}
+            onRetry={signOut}
+          />
+        </div>
+      </div>
     );
   }
 
   if (allowedRoles.length > 0 && !hasRole(allowedRoles)) {
-    return (
-      <ErrorState
-        title="Access Denied (403)"
-        message="Your current role does not have permission to view this Module 3 resource."
-      />
-    );
+    return <Navigate to="/unauthorized" replace />;
   }
 
   return children;

@@ -29,3 +29,14 @@ export async function getSupabaseAccessToken() {
   if (error) return null;
   return data?.session?.access_token || null;
 }
+
+/**
+ * Attempt a controlled Supabase session refresh.
+ * Returns the new access token or null if refresh fails.
+ */
+export async function refreshSupabaseAccessToken() {
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.refreshSession();
+  if (error) return null;
+  return data?.session?.access_token || null;
+}

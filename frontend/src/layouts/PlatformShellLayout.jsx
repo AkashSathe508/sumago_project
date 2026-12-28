@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { Sidebar } from '../common/Sidebar';
 import { Header } from '../common/Header';
+import { useAuth } from '../context/useAuth';
 import { HELPDESK_ROUTES_MENU } from '../modules/helpdesk/constants/helpdeskNavigation';
 
 export function PlatformShellLayout({
@@ -13,6 +14,11 @@ export function PlatformShellLayout({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
+  const { hasRole } = useAuth();
+
+  const visibleSubnav = HELPDESK_ROUTES_MENU.filter((item) =>
+    hasRole(item.allowedRoles)
+  );
 
   return (
     <div className="flex min-h-screen bg-[#F5F6F8] text-[#17212B]">
@@ -28,12 +34,12 @@ export function PlatformShellLayout({
           />
 
           {/* Compact sub-navigation shown only on Module 3 sub-pages so /helpdesk matches reference 1:1 */}
-          {showHelpdeskSubnav && (
+          {showHelpdeskSubnav && visibleSubnav.length > 0 && (
             <nav
               aria-label="Helpdesk Sections"
               className="mb-4 flex items-center gap-1.5 overflow-x-auto rounded-[10px] border border-[#E2E5E9] bg-white px-3 py-2 shadow-[var(--shadow-card)]"
             >
-              {HELPDESK_ROUTES_MENU.map((item) => {
+              {visibleSubnav.map((item) => {
                 const isExact = location.pathname === item.to;
                 return (
                   <NavLink
