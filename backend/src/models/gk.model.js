@@ -28,6 +28,46 @@ export const findGkPosts = async ({ today, targetDate, category, limit, offset }
   return { rows: listRes.rows, total: countRes.rows[0].total };
 };
 
+export const findGkPostsAdmin = async ({ targetDate, category, limit, offset }) => {
+  const conditions = [];
+  const params = [];
+
+  if (targetDate) {
+    params.push(targetDate);
+    conditions.push(`date = $${params.length}::DATE`);
+  }
+  if (category) {
+    params.push(category);
+    conditions.push(`category = $${params.length}`);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const countRes = await pool.query(
+    `SELECT COUNT(*)::int AS total FROM public.gk_posts ${whereClause};`,
+    params
+  );
+
+  const listParams = [...params, limit, offset];
+  const listRes = await pool.query(
+    `SELECT id, TO_CHAR(date, 'YYYY-MM-DD') AS date, category, title, title_mr, content, content_mr, created_at, updated_at
+     FROM public.gk_posts
+     ${whereClause}
+     ORDER BY date DESC, created_at DESC
+     LIMIT $${listParams.length - 1} OFFSET $${listParams.length};`,
+    listParams
+  );
+
+  return { rows: listRes.rows, total: countRes.rows[0].total };
+};
+
+export const deleteGkPostById = async (id) => {
+  const res = await pool.query(
+    `DELETE FROM public.gk_posts WHERE id = $1::UUID RETURNING id;`,
+    [id]
+  );
+  return res.rows[0] || null;
+};
+
 export const findGkPostById = async (id) => {
   const res = await pool.query(
     `SELECT id, TO_CHAR(date, 'YYYY-MM-DD') AS date, category, title, title_mr, content, content_mr, created_at, updated_at

@@ -11,7 +11,11 @@ import {
   validateQuestionPayload,
 } from "../src/utils/examValidation.js";
 import { sendExamReminderEmail, setExamEmailSender } from "../src/utils/examMailer.js";
-import { assertStudentCanAccessTest } from "../src/services/examTest.service.js";
+import {
+  assertStudentCanAccessTest,
+  assertTestQuestionCountForStudent,
+  gradeTestAnswers,
+} from "../src/services/examTest.service.js";
 import {
   MAX_EXCEL_ROWS,
   mapExcelRowToQuestion,
@@ -255,4 +259,57 @@ test("errorHandler reports 5 MB limit when req.uploadMaxSizeMb is 5", () => {
   errorHandler(err, {}, res, () => {});
   assert.equal(status, 400);
   assert.equal(body.message, "File size exceeds the 10 MB limit");
+});
+
+test("assertTestQuestionCountForStudent enforces mini 10-20 and daily 5-10 rules", () => {
+  assert.throws(() => assertTestQuestionCountForStudent("mini", 9), (e) => e.statusCode === 400);
+  assert.throws(() => assertTestQuestionCountForStudent("mini", 21), (e) => e.statusCode === 400);
+  assert.doesNotThrow(() => assertTestQuestionCountForStudent("mini", 10));
+  assert.doesNotThrow(() => assertTestQuestionCountForStudent("mini", 20));
+
+  assert.throws(() => assertTestQuestionCountForStudent("daily", 4), (e) => e.statusCode === 400);
+  assert.throws(() => assertTestQuestionCountForStudent("daily", 11), (e) => e.statusCode === 400);
+  assert.doesNotThrow(() => assertTestQuestionCountForStudent("daily", 5));
+  assert.doesNotThrow(() => assertTestQuestionCountForStudent("daily", 10));
+
+  assert.throws(() => assertTestQuestionCountForStudent("mock", 0), (e) => e.statusCode === 400);
+  assert.doesNotThrow(() => assertTestQuestionCountForStudent("mock", 1));
+});
+
+test("gradeTestAnswers supports strict submit grading and lenient expiry grading", () => {
+  const questions = [
+    { id: "q1", correct_option: "A" },
+    { id: "q2", correct_option: "B" },
+    { id: "q3", correct_option: "C" },
+    { id: "q4", correct_option: "D" },
+  ];
+
+  // Strict grading rejects invalid choice
+  assert.throws(
+    () => gradeTestAnswers(questions, { q1: "Z" }, 0.25, { strict: true }),
+    (e) => e.statusCode === 400
+  );
+
+  // Lenient expiry grading skips invalid/empty and grades valid saved answers
+  const expiryGraded = gradeTestAnswers(
+    questions,
+    { q1: "a", q2: "C", q3: "Z", q4: "" },
+    0.25,
+    { strict: false }
+  );
+  assert.equal(expiryGraded.correct, 1);
+  assert.equal(expiryGraded.wrong, 1);
+  assert.equal(expiryGraded.skipped, 2);
+  assert.equal(expiryGraded.score, 0.75);
+  assert.equal(expiryGraded.level, "Beginner");
+  assert.deepEqual(expiryGraded.normalizedAnswers, { q1: "A", q2: "C" });
+
+  // Score floors at 0
+  const floorGraded = gradeTestAnswers(
+    questions,
+    { q1: "B", q2: "C" },
+    1.0,
+    { strict: true }
+  );
+  assert.equal(floorGraded.score, 0);
 });

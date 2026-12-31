@@ -6,8 +6,14 @@ import { uploadExamPdf } from "../middleware/examUpload.middleware.js";
 import {
   createNoteController,
   createVideoController,
+  deleteNoteAdminController,
+  deleteVideoAdminController,
   downloadNotePdfController,
+  getNoteAdminByIdController,
+  getVideoAdminByIdController,
+  listNotesAdminController,
   listNotesController,
+  listVideosAdminController,
   listVideosController,
   updateNoteController,
   updateVideoController,
@@ -37,6 +43,20 @@ examContentStudentRouter.get(
 );
 
 export const examContentAdminRouter = express.Router();
+examContentAdminRouter.get(
+  "/notes",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  listNotesAdminController
+);
+examContentAdminRouter.get(
+  "/notes/:id",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  getNoteAdminByIdController
+);
 examContentAdminRouter.post(
   "/notes",
   authenticateUser,
@@ -53,6 +73,27 @@ examContentAdminRouter.put(
   uploadExamPdf.single("pdf"),
   updateNoteController
 );
+examContentAdminRouter.delete(
+  "/notes/:id",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  deleteNoteAdminController
+);
+examContentAdminRouter.get(
+  "/videos",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  listVideosAdminController
+);
+examContentAdminRouter.get(
+  "/videos/:id",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  getVideoAdminByIdController
+);
 examContentAdminRouter.post(
   "/videos",
   authenticateUser,
@@ -66,4 +107,11 @@ examContentAdminRouter.put(
   attachUserProfile,
   authorizeRoles("content_writer", "admin"),
   updateVideoController
+);
+examContentAdminRouter.delete(
+  "/videos/:id",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  deleteVideoAdminController
 );

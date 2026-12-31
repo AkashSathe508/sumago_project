@@ -8,6 +8,7 @@ import {
 import { findExamByIdAnyStatus } from "../models/exam.model.js";
 import {
   bulkInsertQuestions,
+  deleteQuestionById,
   findQuestionById,
   findQuestionsAdmin,
   insertQuestion,
@@ -76,6 +77,28 @@ export const listQuestionsAdminService = async (query) => {
     total,
     totalPages: Math.ceil(total / limit) || 0,
   };
+};
+
+export const getQuestionAdminByIdService = async (questionId) => {
+  const id = assertValidUUID(questionId, "question ID");
+  const question = await findQuestionById(id);
+  if (!question) {
+    throw createHttpError(404, "Question not found");
+  }
+  return question;
+};
+
+export const deleteQuestionAdminService = async (questionId) => {
+  const id = assertValidUUID(questionId, "question ID");
+  const existing = await findQuestionById(id);
+  if (!existing) {
+    throw createHttpError(404, "Question not found");
+  }
+  if (await isQuestionUsedInTest(id)) {
+    throw createHttpError(409, "Cannot delete a question used in a test");
+  }
+  await deleteQuestionById(id);
+  return { deleted: true, id };
 };
 
 export const createQuestionService = async (body) => {

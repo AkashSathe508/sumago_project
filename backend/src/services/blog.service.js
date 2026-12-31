@@ -10,7 +10,9 @@ import {
   sanitizeHtml,
 } from "../utils/examValidation.js";
 import {
+  deleteBlogById,
   findBlogByIdAnyStatus,
+  findBlogsAdmin,
   findPublishedBlogById,
   findPublishedBlogs,
   insertBlog,
@@ -80,6 +82,52 @@ export const getPublishedBlogByIdService = async (blogId, query = {}) => {
     throw createHttpError(404, "Blog not found");
   }
   return attachSignedImageUrl(localizeBlog(blog, lang));
+};
+
+export const listBlogsAdminService = async (query) => {
+  const { page, limit, offset } = parsePagination(query);
+
+  let status = null;
+  if (query.status) {
+    status = String(query.status).trim().toLowerCase();
+    if (!EXAM_STATUSES.includes(status)) {
+      throw createHttpError(400, "status must be draft or published");
+    }
+  }
+
+  const q = query.q ? String(query.q).trim() : null;
+  const { rows, total } = await findBlogsAdmin({ status, q, limit, offset });
+  const items = await Promise.all(rows.map((b) => attachSignedImageUrl(b)));
+
+  return {
+    items,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit) || 0,
+  };
+};
+
+export const getBlogAdminByIdService = async (blogId) => {
+  const id = assertValidUUID(blogId, "blog ID");
+  const blog = await findBlogByIdAnyStatus(id);
+  if (!blog) {
+    throw createHttpError(404, "Blog not found");
+  }
+  return attachSignedImageUrl(blog);
+};
+
+export const deleteBlogAdminService = async (blogId) => {
+  const id = assertValidUUID(blogId, "blog ID");
+  const existing = await findBlogByIdAnyStatus(id);
+  if (!existing) {
+    throw createHttpError(404, "Blog not found");
+  }
+  await deleteBlogById(id);
+  if (existing.image_path) {
+    await supabase.storage.from(MODULE4_BUCKET).remove([existing.image_path]);
+  }
+  return { deleted: true, id };
 };
 
 export const createBlogService = async (body, authorId, file) => {

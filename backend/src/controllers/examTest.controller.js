@@ -1,8 +1,12 @@
 import {
   createTestService,
+  deleteTestAdminService,
   getResultByIdService,
+  getTestAdminByIdService,
   getTodayQuizService,
+  listTestsAdminService,
   listTestsService,
+  saveAnswersService,
   startOrResumeTestService,
   submitTestService,
   updateTestService,
@@ -80,6 +84,60 @@ export const createTestController = async (req, res, next) => {
       success: true,
       message: "Test created successfully",
       data: created,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const saveAnswersController = async (req, res, next) => {
+  try {
+    const data = await saveAnswersService(req.params.id, req.profile.id, req.body);
+    res.status(200).json({
+      success: true,
+      message: "Answers saved",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listTestsAdminController = async (req, res, next) => {
+  try {
+    const result = await listTestsAdminService(req.query);
+    res.status(200).json({
+      success: true,
+      count: result.items.length,
+      total: result.total,
+      page: result.page,
+      totalPages: result.totalPages,
+      data: result.items,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getTestAdminByIdController = async (req, res, next) => {
+  try {
+    const data = await getTestAdminByIdService(req.params.id);
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteTestAdminController = async (req, res, next) => {
+  try {
+    const data = await deleteTestAdminService(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: "Test deleted successfully",
+      data,
     });
   } catch (error) {
     next(error);

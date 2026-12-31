@@ -1,8 +1,14 @@
 import {
   createNoteService,
   createVideoService,
+  deleteNoteAdminService,
+  deleteVideoAdminService,
+  getNoteAdminByIdService,
   getNoteDownloadUrlService,
+  getVideoAdminByIdService,
+  listNotesAdminService,
   listNotesService,
+  listVideosAdminService,
   listVideosService,
   updateNoteService,
   updateVideoService,
@@ -85,6 +91,88 @@ export const createVideoController = async (req, res, next) => {
       success: true,
       message: "Video added successfully",
       data: video,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listNotesAdminController = async (req, res, next) => {
+  try {
+    const result = await listNotesAdminService(req.query);
+    res.status(200).json({
+      success: true,
+      count: result.items.length,
+      total: result.total,
+      page: result.page,
+      totalPages: result.totalPages,
+      data: result.items,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getNoteAdminByIdController = async (req, res, next) => {
+  try {
+    const data = await getNoteAdminByIdService(req.params.id);
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteNoteAdminController = async (req, res, next) => {
+  try {
+    const data = await deleteNoteAdminService(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: "Note deleted successfully",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listVideosAdminController = async (req, res, next) => {
+  try {
+    const result = await listVideosAdminService(req.query);
+    res.status(200).json({
+      success: true,
+      count: result.items.length,
+      total: result.total,
+      page: result.page,
+      totalPages: result.totalPages,
+      data: result.items,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getVideoAdminByIdController = async (req, res, next) => {
+  try {
+    const data = await getVideoAdminByIdService(req.params.id);
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteVideoAdminController = async (req, res, next) => {
+  try {
+    const data = await deleteVideoAdminService(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: "Video deleted successfully",
+      data,
     });
   } catch (error) {
     next(error);
