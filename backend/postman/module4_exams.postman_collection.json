@@ -5,15 +5,58 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:5000" },
-    { "key": "studentToken", "value": "" },
-    { "key": "writerToken", "value": "" },
-    { "key": "examId", "value": "" },
-    { "key": "noteId", "value": "" },
-    { "key": "testId", "value": "" },
-    { "key": "attemptId", "value": "" },
-    { "key": "resultId", "value": "" },
-    { "key": "blogId", "value": "" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000"
+    },
+    {
+      "key": "studentToken",
+      "value": ""
+    },
+    {
+      "key": "writerToken",
+      "value": ""
+    },
+    {
+      "key": "examId",
+      "value": ""
+    },
+    {
+      "key": "noteId",
+      "value": ""
+    },
+    {
+      "key": "testId",
+      "value": ""
+    },
+    {
+      "key": "attemptId",
+      "value": ""
+    },
+    {
+      "key": "resultId",
+      "value": ""
+    },
+    {
+      "key": "blogId",
+      "value": ""
+    },
+    {
+      "key": "dateId",
+      "value": ""
+    },
+    {
+      "key": "videoId",
+      "value": ""
+    },
+    {
+      "key": "questionId",
+      "value": ""
+    },
+    {
+      "key": "gkId",
+      "value": ""
+    }
   ],
   "item": [
     {
@@ -81,7 +124,13 @@
       "name": "Student",
       "auth": {
         "type": "bearer",
-        "bearer": [{ "key": "token", "value": "{{studentToken}}", "type": "string" }]
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{studentToken}}",
+            "type": "string"
+          }
+        ]
       },
       "item": [
         {
@@ -144,7 +193,12 @@
           "name": "Submit Test",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"attempt_id\": \"{{attemptId}}\",\n  \"answers\": {\n    \"<question-uuid>\": \"A\"\n  }\n}"
@@ -172,6 +226,23 @@
             "method": "GET",
             "url": "{{baseUrl}}/api/exams/summary"
           }
+        },
+        {
+          "name": "Autosave Test Answers",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/exams/tests/{{testId}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"attempt_id\": \"{{attemptId}}\",\n  \"answers\": {\n    \"{{questionId}}\": \"A\"\n  }\n}"
+            }
+          }
         }
       ]
     },
@@ -179,14 +250,25 @@
       "name": "Admin / Content Writer",
       "auth": {
         "type": "bearer",
-        "bearer": [{ "key": "token", "value": "{{writerToken}}", "type": "string" }]
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{writerToken}}",
+            "type": "string"
+          }
+        ]
       },
       "item": [
         {
           "name": "Create Exam",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"MPSC Rajyaseva\",\n  \"short_name\": \"MPSC\",\n  \"category\": \"State\",\n  \"conducted_by\": \"MPSC\",\n  \"official_link\": \"https://mpsc.gov.in\",\n  \"status\": \"published\"\n}"
@@ -198,8 +280,16 @@
           "name": "Update Exam",
           "request": {
             "method": "PUT",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"status\": \"published\"\n}" },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"published\"\n}"
+            },
             "url": "{{baseUrl}}/api/exams/admin/exams/{{examId}}"
           }
         },
@@ -207,7 +297,12 @@
           "name": "Create Exam Date",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"exam_id\": \"{{examId}}\",\n  \"date_type\": \"last_date\",\n  \"date\": \"2026-12-27\",\n  \"official_link\": \"https://mpsc.gov.in\"\n}"
@@ -222,12 +317,36 @@
             "body": {
               "mode": "formdata",
               "formdata": [
-                { "key": "exam_id", "value": "{{examId}}", "type": "text" },
-                { "key": "subject", "value": "Polity", "type": "text" },
-                { "key": "topic", "value": "Preamble", "type": "text" },
-                { "key": "title", "value": "Preamble Notes", "type": "text" },
-                { "key": "content", "value": "<p>Key articles</p>", "type": "text" },
-                { "key": "pdf", "type": "file", "src": "" }
+                {
+                  "key": "exam_id",
+                  "value": "{{examId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "subject",
+                  "value": "Polity",
+                  "type": "text"
+                },
+                {
+                  "key": "topic",
+                  "value": "Preamble",
+                  "type": "text"
+                },
+                {
+                  "key": "title",
+                  "value": "Preamble Notes",
+                  "type": "text"
+                },
+                {
+                  "key": "content",
+                  "value": "<p>Key articles</p>",
+                  "type": "text"
+                },
+                {
+                  "key": "pdf",
+                  "type": "file",
+                  "src": ""
+                }
               ]
             },
             "url": "{{baseUrl}}/api/exams/admin/notes"
@@ -237,7 +356,12 @@
           "name": "Create Video",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"exam_id\": \"{{examId}}\",\n  \"subject\": \"Polity\",\n  \"topic\": \"Preamble\",\n  \"title\": \"Preamble Revision\",\n  \"youtube_url\": \"https://youtu.be/dQw4w9WgXcQ\"\n}"
@@ -249,7 +373,12 @@
           "name": "Create Question",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"exam_id\": \"{{examId}}\",\n  \"topic\": \"Polity\",\n  \"question\": \"Who is the Chairman of Rajya Sabha?\",\n  \"option_a\": \"President\",\n  \"option_b\": \"Vice President\",\n  \"option_c\": \"Prime Minister\",\n  \"option_d\": \"Speaker\",\n  \"correct_option\": \"B\",\n  \"explanation\": \"Article 64\",\n  \"difficulty\": \"easy\"\n}"
@@ -264,8 +393,16 @@
             "body": {
               "mode": "formdata",
               "formdata": [
-                { "key": "exam_id", "value": "{{examId}}", "type": "text" },
-                { "key": "file", "type": "file", "src": "" }
+                {
+                  "key": "exam_id",
+                  "value": "{{examId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
               ]
             },
             "url": "{{baseUrl}}/api/exams/admin/questions/upload"
@@ -275,7 +412,12 @@
           "name": "Create Test",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"exam_id\": \"{{examId}}\",\n  \"title\": \"Polity Mini Test\",\n  \"type\": \"mini\",\n  \"minutes\": 10,\n  \"negative_mark\": 0.25,\n  \"question_ids\": []\n}"
@@ -287,7 +429,12 @@
           "name": "Create GK Post",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"date\": \"2026-12-24\",\n  \"category\": \"national\",\n  \"title\": \"National Update\",\n  \"content\": \"Summary of national event.\"\n}"
@@ -302,13 +449,205 @@
             "body": {
               "mode": "formdata",
               "formdata": [
-                { "key": "title", "value": "Revision Strategy", "type": "text" },
-                { "key": "content", "value": "<p>Stay consistent.</p>", "type": "text" },
-                { "key": "status", "value": "published", "type": "text" },
-                { "key": "image", "type": "file", "src": "" }
+                {
+                  "key": "title",
+                  "value": "Revision Strategy",
+                  "type": "text"
+                },
+                {
+                  "key": "content",
+                  "value": "<p>Stay consistent.</p>",
+                  "type": "text"
+                },
+                {
+                  "key": "status",
+                  "value": "published",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": ""
+                }
               ]
             },
             "url": "{{baseUrl}}/api/exams/admin/blogs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin Read & Delete (M4-19)",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{writerToken}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "List Exams (incl. drafts)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/exams?status=draft&page=1&limit=10"
+          }
+        },
+        {
+          "name": "Get Exam by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/exams/{{examId}}"
+          }
+        },
+        {
+          "name": "Delete Exam (409 if linked)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/exams/admin/exams/{{examId}}"
+          }
+        },
+        {
+          "name": "List Exam Dates",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/dates?exam_id={{examId}}"
+          }
+        },
+        {
+          "name": "Get Exam Date by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/dates/{{dateId}}"
+          }
+        },
+        {
+          "name": "Delete Exam Date",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/exams/admin/dates/{{dateId}}"
+          }
+        },
+        {
+          "name": "List Notes (incl. drafts)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/notes?exam_id={{examId}}"
+          }
+        },
+        {
+          "name": "Get Note by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/notes/{{noteId}}"
+          }
+        },
+        {
+          "name": "Delete Note (+ PDF)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/exams/admin/notes/{{noteId}}"
+          }
+        },
+        {
+          "name": "List Videos (incl. drafts)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/videos?exam_id={{examId}}"
+          }
+        },
+        {
+          "name": "Get Video by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/videos/{{videoId}}"
+          }
+        },
+        {
+          "name": "Delete Video",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/exams/admin/videos/{{videoId}}"
+          }
+        },
+        {
+          "name": "Get Question by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/questions/{{questionId}}"
+          }
+        },
+        {
+          "name": "Delete Question (409 if used)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/exams/admin/questions/{{questionId}}"
+          }
+        },
+        {
+          "name": "List Tests (incl. drafts & future)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/tests?exam_id={{examId}}"
+          }
+        },
+        {
+          "name": "Get Test by ID (with question_ids)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/tests/{{testId}}"
+          }
+        },
+        {
+          "name": "Delete Test (409 if attempted)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/exams/admin/tests/{{testId}}"
+          }
+        },
+        {
+          "name": "List GK Posts (incl. future)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/gk?page=1&limit=10"
+          }
+        },
+        {
+          "name": "Get GK Post by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/gk/{{gkId}}"
+          }
+        },
+        {
+          "name": "Delete GK Post",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/exams/admin/gk/{{gkId}}"
+          }
+        },
+        {
+          "name": "List Blogs (incl. drafts)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/blogs?status=draft&page=1&limit=10"
+          }
+        },
+        {
+          "name": "Get Blog by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/exams/admin/blogs/{{blogId}}"
+          }
+        },
+        {
+          "name": "Delete Blog (+ image)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/exams/admin/blogs/{{blogId}}"
           }
         }
       ]
