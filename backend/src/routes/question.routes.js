@@ -5,6 +5,8 @@ import { authorizeRoles } from "../middleware/role.middleware.js";
 import { uploadQuestionsExcel } from "../middleware/examUpload.middleware.js";
 import {
   createQuestionController,
+  deleteQuestionAdminController,
+  getQuestionAdminByIdController,
   listQuestionsAdminController,
   updateQuestionController,
   uploadQuestionsExcelController,
@@ -27,6 +29,13 @@ questionAdminRouter.post(
   uploadQuestionsExcel.single("file"),
   uploadQuestionsExcelController
 );
+questionAdminRouter.get(
+  "/questions/:id",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  getQuestionAdminByIdController
+);
 questionAdminRouter.post(
   "/questions",
   authenticateUser,
@@ -40,4 +49,11 @@ questionAdminRouter.put(
   attachUserProfile,
   authorizeRoles("content_writer", "admin"),
   updateQuestionController
+);
+questionAdminRouter.delete(
+  "/questions/:id",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  deleteQuestionAdminController
 );

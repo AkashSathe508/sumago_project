@@ -4,9 +4,13 @@ import { attachUserProfile } from "../middleware/profile.middleware.js";
 import { authorizeRoles } from "../middleware/role.middleware.js";
 import {
   createTestController,
+  deleteTestAdminController,
   getResultController,
+  getTestAdminByIdController,
   getTodayQuizController,
+  listTestsAdminController,
   listTestsController,
+  saveAnswersController,
   startOrResumeTestController,
   submitTestController,
   updateTestController,
@@ -34,6 +38,13 @@ examTestStudentRouter.get(
   authorizeRoles("student", "admin"),
   startOrResumeTestController
 );
+examTestStudentRouter.patch(
+  "/tests/:id/answers",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("student", "admin"),
+  saveAnswersController
+);
 examTestStudentRouter.post(
   "/tests/:id/submit",
   authenticateUser,
@@ -50,6 +61,20 @@ examTestStudentRouter.get(
 );
 
 export const examTestAdminRouter = express.Router();
+examTestAdminRouter.get(
+  "/tests",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  listTestsAdminController
+);
+examTestAdminRouter.get(
+  "/tests/:id",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  getTestAdminByIdController
+);
 examTestAdminRouter.post(
   "/tests",
   authenticateUser,
@@ -63,4 +88,11 @@ examTestAdminRouter.put(
   attachUserProfile,
   authorizeRoles("content_writer", "admin"),
   updateTestController
+);
+examTestAdminRouter.delete(
+  "/tests/:id",
+  authenticateUser,
+  attachUserProfile,
+  authorizeRoles("content_writer", "admin"),
+  deleteTestAdminController
 );

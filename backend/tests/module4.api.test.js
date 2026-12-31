@@ -771,7 +771,7 @@ test("M4-08..13, M4-15: Questions, Excel upload, Tests, Server timer/expiry, Sco
         type: "daily",
         minutes: 5,
         quiz_date: today,
-        question_ids: createdQuestionIds.slice(0, 2),
+        question_ids: createdQuestionIds.slice(0, 5),
       },
     });
     assert.equal(dailyRes.status, 201);
@@ -823,4 +823,456 @@ test("M4-08..13, M4-15: Questions, Excel upload, Tests, Server timer/expiry, Sco
     });
     assert.equal(dupDailyRes.status, 409);
   }
+});
+
+test("M4-10, M4-19: Autosave/resume, expiry grading, lazy finalization, question-count limits, admin GET/DELETE, 403/409 guards, Storage cleanup", async () => {
+  const examId = createdExamIds[0];
+  const dummyId = "00000000-0000-0000-0000-000000000000";
+
+  // 1. 403 RBAC check for EVERY new admin GET/DELETE route with a student token
+  const adminRoutesToDeny = [
+    ["GET", "/api/exams/admin/exams"],
+    ["GET", `/api/exams/admin/exams/${dummyId}`],
+    ["DELETE", `/api/exams/admin/exams/${dummyId}`],
+    ["GET", "/api/exams/admin/dates"],
+    ["GET", `/api/exams/admin/dates/${dummyId}`],
+    ["DELETE", `/api/exams/admin/dates/${dummyId}`],
+    ["GET", "/api/exams/admin/notes"],
+    ["GET", `/api/exams/admin/notes/${dummyId}`],
+    ["DELETE", `/api/exams/admin/notes/${dummyId}`],
+    ["GET", "/api/exams/admin/videos"],
+    ["GET", `/api/exams/admin/videos/${dummyId}`],
+    ["DELETE", `/api/exams/admin/videos/${dummyId}`],
+    ["GET", `/api/exams/admin/questions/${dummyId}`],
+    ["DELETE", `/api/exams/admin/questions/${dummyId}`],
+    ["GET", "/api/exams/admin/tests"],
+    ["GET", `/api/exams/admin/tests/${dummyId}`],
+    ["DELETE", `/api/exams/admin/tests/${dummyId}`],
+    ["GET", "/api/exams/admin/gk"],
+    ["GET", `/api/exams/admin/gk/${dummyId}`],
+    ["DELETE", `/api/exams/admin/gk/${dummyId}`],
+    ["GET", "/api/exams/admin/blogs"],
+    ["GET", `/api/exams/admin/blogs/${dummyId}`],
+    ["DELETE", `/api/exams/admin/blogs/${dummyId}`],
+  ];
+  for (const [method, path] of adminRoutesToDeny) {
+    const r = await api(path, { method, token: tokens.student });
+    assert.equal(r.status, 403, `Expected 403 for student on ${method} ${path}, got ${r.status}`);
+  }
+
+  // 2. M4-10 Autosave, resume, clear answer, cross-student protection, expiry grading
+  const autoQ = createdQuestionIds.slice(0, 4);
+  const autoTestRes = await api("/api/exams/admin/tests", {
+    method: "POST",
+    token: tokens.writer,
+    body: {
+      exam_id: examId,
+      title: "m4test_Autosave_Mock",
+      type: "mock",
+      minutes: 10,
+      negative_mark: 0.25,
+      question_ids: autoQ,
+    },
+  });
+  assert.equal(autoTestRes.status, 201);
+  const autoTestId = autoTestRes.json.data.id;
+  createdTestIds.push(autoTestId);
+
+  const startAuto = await api(`/api/exams/tests/${autoTestId}`, { token: tokens.student });
+  assert.equal(startAuto.status, 200);
+  const autoAttemptId = startAuto.json.data.attempt_id;
+  assert.deepEqual(startAuto.json.data.saved_answers, {});
+
+  // Save 2 correct + 1 wrong + 1 to be cleared
+  const save1 = await api(`/api/exams/tests/${autoTestId}/answers`, {
+    method: "PATCH",
+    token: tokens.student,
+    body: {
+      attempt_id: autoAttemptId,
+      answers: {
+        [autoQ[0]]: "A",
+        [autoQ[1]]: "a",
+        [autoQ[2]]: "B",
+        [autoQ[3]]: "C",
+      },
+    },
+  });
+  assert.equal(save1.status, 200);
+  assert.equal(save1.json.data.saved_answers[autoQ[1]], "A");
+
+  // Clear one answer with null
+  const saveClear = await api(`/api/exams/tests/${autoTestId}/answers`, {
+    method: "PATCH",
+    token: tokens.student,
+    body: {
+      attempt_id: autoAttemptId,
+      answers: { [autoQ[3]]: null },
+    },
+  });
+  assert.equal(saveClear.status, 200);
+  assert.equal(autoQ[3] in saveClear.json.data.saved_answers, false);
+
+  // Another student cannot autosave into student's attempt
+  const crossSave = await api(`/api/exams/tests/${autoTestId}/answers`, {
+    method: "PATCH",
+    token: tokens.other_student,
+    body: {
+      attempt_id: autoAttemptId,
+      answers: { [autoQ[0]]: "D" },
+    },
+  });
+  assert.equal(crossSave.status, 404);
+
+  // Resume returns saved_answers intact
+  const resumeAuto = await api(`/api/exams/tests/${autoTestId}`, { token: tokens.student });
+  assert.equal(resumeAuto.status, 200);
+  assert.equal(resumeAuto.json.data.resumed, true);
+  assert.deepEqual(resumeAuto.json.data.saved_answers, {
+    [autoQ[0]]: "A",
+    [autoQ[1]]: "A",
+    [autoQ[2]]: "B",
+  });
+
+  // Expiry grading: expire attempt and submit late -> grades saved answers (2 right, 1 wrong, -0.25 => 1.75)
+  await pool.query(
+    `UPDATE public.test_attempts SET expires_at = NOW() - INTERVAL '2 minutes' WHERE id = $1::UUID;`,
+    [autoAttemptId]
+  );
+  const lateAuto = await api(`/api/exams/tests/${autoTestId}/submit`, {
+    method: "POST",
+    token: tokens.student,
+    body: { attempt_id: autoAttemptId, answers: { [autoQ[0]]: "D" } },
+  });
+  assert.equal(lateAuto.status, 400);
+
+  const gradedExpiry = await pool.query(
+    `SELECT score::float AS score, correct, wrong, answers FROM public.results WHERE attempt_id = $1::UUID;`,
+    [autoAttemptId]
+  );
+  assert.equal(gradedExpiry.rowCount, 1);
+  assert.equal(gradedExpiry.rows[0].score, 1.75);
+  assert.equal(gradedExpiry.rows[0].correct, 2);
+  assert.equal(gradedExpiry.rows[0].wrong, 1);
+
+  // 3. Lazy finalization: abandoned expired attempt finalized when starting a different test
+  const startAbandoned = await api(`/api/exams/tests/${autoTestId}`, { token: tokens.student });
+  assert.equal(startAbandoned.status, 200);
+  const abandonedId = startAbandoned.json.data.attempt_id;
+
+  await api(`/api/exams/tests/${autoTestId}/answers`, {
+    method: "PATCH",
+    token: tokens.student,
+    body: { attempt_id: abandonedId, answers: { [autoQ[0]]: "A" } },
+  });
+  await pool.query(
+    `UPDATE public.test_attempts SET expires_at = NOW() - INTERVAL '2 minutes' WHERE id = $1::UUID;`,
+    [abandonedId]
+  );
+
+  // Create a second tiny mock test and start it -> triggers finalizeExpiredAttempts({ userId })
+  const triggerTestRes = await api("/api/exams/admin/tests", {
+    method: "POST",
+    token: tokens.writer,
+    body: {
+      exam_id: examId,
+      title: "m4test_Trigger_Mock",
+      type: "mock",
+      minutes: 5,
+      question_ids: [autoQ[0]],
+    },
+  });
+  assert.equal(triggerTestRes.status, 201);
+  createdTestIds.push(triggerTestRes.json.data.id);
+
+  const triggerStart = await api(`/api/exams/tests/${triggerTestRes.json.data.id}`, {
+    token: tokens.student,
+  });
+  assert.equal(triggerStart.status, 200);
+
+  const abandonedRes = await pool.query(
+    `SELECT r.score::float AS score, r.correct, a.submitted_at
+     FROM public.test_attempts a
+     LEFT JOIN public.results r ON r.attempt_id = a.id
+     WHERE a.id = $1::UUID;`,
+    [abandonedId]
+  );
+  assert.ok(abandonedRes.rows[0].submitted_at);
+  assert.equal(abandonedRes.rows[0].score, 1);
+  assert.equal(abandonedRes.rows[0].correct, 1);
+
+  // 4. Question-count limits on student start (mini: 9/10/20/21, daily: 4/5/10/11)
+  // Create enough questions so we have 21 total in poolIds
+  const poolIds = [...createdQuestionIds];
+  while (poolIds.length < 21) {
+    const idx = poolIds.length + 1;
+    const qr = await api("/api/exams/admin/questions", {
+      method: "POST",
+      token: tokens.writer,
+      body: {
+        exam_id: examId,
+        topic: "m4test_Pool",
+        question: `m4test_Pool_Q${idx}?`,
+        option_a: "A1",
+        option_b: "B1",
+        option_c: "C1",
+        option_d: "D1",
+        correct_option: "A",
+        difficulty: "easy",
+      },
+    });
+    assert.equal(qr.status, 201);
+    createdQuestionIds.push(qr.json.data.id);
+    poolIds.push(qr.json.data.id);
+  }
+
+  const miniCountTest = await api("/api/exams/admin/tests", {
+    method: "POST",
+    token: tokens.writer,
+    body: {
+      exam_id: examId,
+      title: "m4test_Mini_Bounds",
+      type: "mini",
+      minutes: 10,
+      question_ids: poolIds.slice(0, 9),
+    },
+  });
+  assert.equal(miniCountTest.status, 201);
+  const miniId = miniCountTest.json.data.id;
+  createdTestIds.push(miniId);
+
+  assert.equal((await api(`/api/exams/tests/${miniId}`, { token: tokens.student })).status, 400); // 9
+  await api(`/api/exams/admin/tests/${miniId}`, {
+    method: "PUT",
+    token: tokens.writer,
+    body: { question_ids: poolIds.slice(0, 21) },
+  });
+  assert.equal((await api(`/api/exams/tests/${miniId}`, { token: tokens.student })).status, 400); // 21
+  await api(`/api/exams/admin/tests/${miniId}`, {
+    method: "PUT",
+    token: tokens.writer,
+    body: { question_ids: poolIds.slice(0, 10) },
+  });
+  const mini10Start = await api(`/api/exams/tests/${miniId}`, { token: tokens.student });
+  assert.equal(mini10Start.status, 200); // 10
+  // Remove only this test-created attempt so we can edit miniId to 20 questions
+  await pool.query(`DELETE FROM public.test_attempts WHERE id = $1::UUID;`, [
+    mini10Start.json.data.attempt_id,
+  ]);
+  await api(`/api/exams/admin/tests/${miniId}`, {
+    method: "PUT",
+    token: tokens.writer,
+    body: { question_ids: poolIds.slice(0, 20) },
+  });
+  assert.equal((await api(`/api/exams/tests/${miniId}`, { token: tokens.student })).status, 200); // 20
+
+  // Daily quiz bounds (4/5/10/11) on an unused date <= today so it never clashes with today's quiz
+  const today = getTodayIST();
+  let freeDailyDate = null;
+  for (let offset = -1; offset >= -30; offset -= 1) {
+    const candidate = addDaysToDateStr(today, offset);
+    const exists = await pool.query(
+      `SELECT id FROM public.tests WHERE type = 'daily' AND quiz_date = $1::DATE LIMIT 1;`,
+      [candidate]
+    );
+    if (exists.rowCount === 0) {
+      freeDailyDate = candidate;
+      break;
+    }
+  }
+  assert.ok(freeDailyDate, "Expected an unused daily quiz date within the last 30 days");
+
+  {
+    const dailyBoundsRes = await api("/api/exams/admin/tests", {
+      method: "POST",
+      token: tokens.writer,
+      body: {
+        exam_id: examId,
+        title: "m4test_Daily_Bounds",
+        type: "daily",
+        minutes: 5,
+        quiz_date: freeDailyDate,
+        question_ids: poolIds.slice(0, 4),
+      },
+    });
+    assert.equal(dailyBoundsRes.status, 201);
+    const dailyBoundsId = dailyBoundsRes.json.data.id;
+    createdTestIds.push(dailyBoundsId);
+
+    assert.equal((await api(`/api/exams/tests/${dailyBoundsId}`, { token: tokens.student })).status, 400); // 4
+    await api(`/api/exams/admin/tests/${dailyBoundsId}`, {
+      method: "PUT",
+      token: tokens.writer,
+      body: { question_ids: poolIds.slice(0, 11) },
+    });
+    assert.equal((await api(`/api/exams/tests/${dailyBoundsId}`, { token: tokens.student })).status, 400); // 11
+    await api(`/api/exams/admin/tests/${dailyBoundsId}`, {
+      method: "PUT",
+      token: tokens.writer,
+      body: { question_ids: poolIds.slice(0, 5) },
+    });
+    const d5Start = await api(`/api/exams/tests/${dailyBoundsId}`, { token: tokens.student });
+    assert.equal(d5Start.status, 200); // 5
+    await pool.query(`DELETE FROM public.test_attempts WHERE id = $1::UUID;`, [
+      d5Start.json.data.attempt_id,
+    ]);
+    await api(`/api/exams/admin/tests/${dailyBoundsId}`, {
+      method: "PUT",
+      token: tokens.writer,
+      body: { question_ids: poolIds.slice(0, 10) },
+    });
+    assert.equal((await api(`/api/exams/tests/${dailyBoundsId}`, { token: tokens.student })).status, 200); // 10
+  }
+
+  // 5. M4-19 409 guards on DELETE (exam with linked records, used question, test with attempts)
+  assert.equal((await api(`/api/exams/admin/exams/${examId}`, { method: "DELETE", token: tokens.writer })).status, 409);
+  assert.equal((await api(`/api/exams/admin/questions/${autoQ[0]}`, { method: "DELETE", token: tokens.writer })).status, 409);
+  assert.equal((await api(`/api/exams/admin/tests/${autoTestId}`, { method: "DELETE", token: tokens.writer })).status, 409);
+
+  // 6. M4-19 Admin GET (list + /:id) & DELETE for every resource + Storage file removal
+  const emptyExamRes = await api("/api/exams/admin/exams", {
+    method: "POST",
+    token: tokens.writer,
+    body: { name: "m4test_Empty_Draft", category: "Banking", status: "draft" },
+  });
+  assert.equal(emptyExamRes.status, 201);
+  const emptyExamId = emptyExamRes.json.data.id;
+  createdExamIds.push(emptyExamId);
+
+  const adminExamsList = await api("/api/exams/admin/exams?status=draft&q=m4test_Empty_Draft", { token: tokens.writer });
+  assert.equal(adminExamsList.status, 200);
+  assert.ok(adminExamsList.json.data.some((e) => e.id === emptyExamId));
+  assert.equal((await api(`/api/exams/admin/exams/${emptyExamId}`, { token: tokens.writer })).status, 200);
+
+  // Disposable date
+  const dispDateRes = await api("/api/exams/admin/dates", {
+    method: "POST",
+    token: tokens.writer,
+    body: {
+      exam_id: emptyExamId,
+      date_type: "notification",
+      date: "2025-01-15",
+      official_link: "https://example.com/m4test-notif",
+    },
+  });
+  assert.equal(dispDateRes.status, 201);
+  const dispDateId = dispDateRes.json.data.id;
+  assert.equal((await api(`/api/exams/admin/dates?exam_id=${emptyExamId}`, { token: tokens.writer })).json.data.length, 1);
+  assert.equal((await api(`/api/exams/admin/dates/${dispDateId}`, { token: tokens.writer })).status, 200);
+  assert.equal((await api(`/api/exams/admin/dates/${dispDateId}`, { method: "DELETE", token: tokens.writer })).status, 200);
+
+  // Disposable note WITH PDF -> verify Storage removal on DELETE
+  const noteForm = new FormData();
+  noteForm.append("exam_id", emptyExamId);
+  noteForm.append("title", "m4test_Del_Note");
+  noteForm.append("pdf", new Blob([Buffer.from("%PDF-1.4\n%deltest\n")], { type: "application/pdf" }), "del.pdf");
+  const dispNoteRes = await api("/api/exams/admin/notes", { method: "POST", token: tokens.writer, body: noteForm });
+  assert.equal(dispNoteRes.status, 201);
+  const dispNoteId = dispNoteRes.json.data.id;
+  const dispNotePath = dispNoteRes.json.data.pdf_path;
+  uploadedStoragePaths.push(dispNotePath);
+
+  assert.equal((await api(`/api/exams/admin/notes?exam_id=${emptyExamId}`, { token: tokens.writer })).json.data.length, 1);
+  assert.equal((await api(`/api/exams/admin/notes/${dispNoteId}`, { token: tokens.writer })).status, 200);
+  assert.equal((await api(`/api/exams/admin/notes/${dispNoteId}`, { method: "DELETE", token: tokens.writer })).status, 200);
+
+  const noteFileName = dispNotePath.split("/").pop();
+  const { data: noteFilesAfter } = await supabase.storage.from(MODULE4_BUCKET).list("notes", { search: noteFileName });
+  assert.equal((noteFilesAfter || []).some((f) => f.name === noteFileName), false);
+
+  // Disposable video
+  const dispVidRes = await api("/api/exams/admin/videos", {
+    method: "POST",
+    token: tokens.writer,
+    body: { exam_id: emptyExamId, title: "m4test_Del_Vid", youtube_url: "https://youtu.be/dQw4w9WgXcQ" },
+  });
+  assert.equal(dispVidRes.status, 201);
+  const dispVidId = dispVidRes.json.data.id;
+  assert.equal((await api(`/api/exams/admin/videos?exam_id=${emptyExamId}`, { token: tokens.writer })).json.data.length, 1);
+  assert.equal((await api(`/api/exams/admin/videos/${dispVidId}`, { token: tokens.writer })).status, 200);
+  assert.equal((await api(`/api/exams/admin/videos/${dispVidId}`, { method: "DELETE", token: tokens.writer })).status, 200);
+
+  // Disposable unused question
+  const dispQRes = await api("/api/exams/admin/questions", {
+    method: "POST",
+    token: tokens.writer,
+    body: {
+      exam_id: emptyExamId,
+      question: "m4test_Del_Q?",
+      option_a: "A",
+      option_b: "B",
+      option_c: "C",
+      option_d: "D",
+      correct_option: "A",
+    },
+  });
+  assert.equal(dispQRes.status, 201);
+  const dispQId = dispQRes.json.data.id;
+  createdQuestionIds.push(dispQId);
+  assert.equal((await api(`/api/exams/admin/questions/${dispQId}`, { token: tokens.writer })).status, 200);
+  assert.equal((await api(`/api/exams/admin/questions/${dispQId}`, { method: "DELETE", token: tokens.writer })).status, 200);
+
+  // Disposable test (no attempts)
+  const dispTestRes = await api("/api/exams/admin/tests", {
+    method: "POST",
+    token: tokens.writer,
+    body: { exam_id: emptyExamId, title: "m4test_Del_Test", type: "mock", minutes: 5, question_ids: [autoQ[0]] },
+  });
+  assert.equal(dispTestRes.status, 201);
+  const dispTestId = dispTestRes.json.data.id;
+  createdTestIds.push(dispTestId);
+  const adminTestsList = await api(`/api/exams/admin/tests?exam_id=${emptyExamId}`, { token: tokens.writer });
+  assert.equal(adminTestsList.status, 200);
+  assert.equal(adminTestsList.json.data.length, 1);
+  const adminTestDetail = await api(`/api/exams/admin/tests/${dispTestId}`, { token: tokens.writer });
+  assert.equal(adminTestDetail.status, 200);
+  assert.deepEqual(adminTestDetail.json.data.question_ids, [autoQ[0]]);
+  assert.equal((await api(`/api/exams/admin/tests/${dispTestId}`, { method: "DELETE", token: tokens.writer })).status, 200);
+
+  // Now emptyExam has 0 dependencies -> DELETE succeeds
+  assert.equal((await api(`/api/exams/admin/exams/${emptyExamId}`, { method: "DELETE", token: tokens.writer })).status, 200);
+
+  // Disposable future GK
+  const futureDate = addDaysToDateStr(today, 5);
+  const dispGkRes = await api("/api/exams/admin/gk", {
+    method: "POST",
+    token: tokens.writer,
+    body: { date: futureDate, category: "economy", title: "m4test_Del_GK", content: "<p>GK</p>" },
+  });
+  assert.equal(dispGkRes.status, 201);
+  const dispGkId = dispGkRes.json.data.id;
+  createdGkIds.push(dispGkId);
+  const adminGkList = await api(`/api/exams/admin/gk?date=${futureDate}`, { token: tokens.writer });
+  assert.equal(adminGkList.status, 200);
+  assert.ok(adminGkList.json.data.some((g) => g.id === dispGkId));
+  assert.equal((await api(`/api/exams/admin/gk/${dispGkId}`, { token: tokens.writer })).status, 200);
+  assert.equal((await api(`/api/exams/admin/gk/${dispGkId}`, { method: "DELETE", token: tokens.writer })).status, 200);
+
+  // Disposable draft blog WITH PNG image -> verify Storage removal on DELETE
+  const tinyPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64"
+  );
+  const blogForm = new FormData();
+  blogForm.append("title", "m4test_Del_Blog");
+  blogForm.append("content", "<p>Blog body</p>");
+  blogForm.append("status", "draft");
+  blogForm.append("image", new Blob([tinyPng], { type: "image/png" }), "tiny.png");
+  const dispBlogRes = await api("/api/exams/admin/blogs", { method: "POST", token: tokens.writer, body: blogForm });
+  assert.equal(dispBlogRes.status, 201);
+  const dispBlogId = dispBlogRes.json.data.id;
+  const dispBlogPath = dispBlogRes.json.data.image_path;
+  createdBlogIds.push(dispBlogId);
+  uploadedStoragePaths.push(dispBlogPath);
+
+  const adminBlogsList = await api("/api/exams/admin/blogs?status=draft&q=m4test_Del_Blog", { token: tokens.writer });
+  assert.equal(adminBlogsList.status, 200);
+  assert.ok(adminBlogsList.json.data.some((b) => b.id === dispBlogId));
+  const adminBlogDetail = await api(`/api/exams/admin/blogs/${dispBlogId}`, { token: tokens.writer });
+  assert.equal(adminBlogDetail.status, 200);
+  assert.ok(adminBlogDetail.json.data.image_url);
+  assert.equal((await api(`/api/exams/admin/blogs/${dispBlogId}`, { method: "DELETE", token: tokens.writer })).status, 200);
+
+  const blogFileName = dispBlogPath.split("/").pop();
+  const { data: blogFilesAfter } = await supabase.storage.from(MODULE4_BUCKET).list("blogs", { search: blogFileName });
+  assert.equal((blogFilesAfter || []).some((f) => f.name === blogFileName), false);
 });

@@ -1,7 +1,7 @@
 import pool from "../config/db.js";
 
-export const findPublishedNotes = async ({ examId, subject, topic, limit, offset }) => {
-  const conditions = ["e.status = 'published'"];
+export const findPublishedNotes = async ({ examId, subject, topic, limit, offset, publishedOnly = true }) => {
+  const conditions = publishedOnly ? ["e.status = 'published'"] : [];
   const params = [];
 
   if (examId) {
@@ -17,27 +17,35 @@ export const findPublishedNotes = async ({ examId, subject, topic, limit, offset
     conditions.push(`COALESCE(n.topic, '') ILIKE $${params.length}`);
   }
 
-  const whereClause = conditions.join(" AND ");
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const countRes = await pool.query(
     `SELECT COUNT(*)::int AS total
      FROM public.notes n
      INNER JOIN public.exams e ON e.id = n.exam_id
-     WHERE ${whereClause};`,
+     ${whereClause};`,
     params
   );
 
   const listParams = [...params, limit, offset];
   const listRes = await pool.query(
-    `SELECT n.*, e.name AS exam_name, e.short_name AS exam_short_name
+    `SELECT n.*, e.name AS exam_name, e.short_name AS exam_short_name, e.status AS exam_status
      FROM public.notes n
      INNER JOIN public.exams e ON e.id = n.exam_id
-     WHERE ${whereClause}
+     ${whereClause}
      ORDER BY n.created_at DESC
      LIMIT $${listParams.length - 1} OFFSET $${listParams.length};`,
     listParams
   );
 
   return { rows: listRes.rows, total: countRes.rows[0].total };
+};
+
+export const deleteNoteById = async (id) => {
+  const res = await pool.query(
+    `DELETE FROM public.notes WHERE id = $1::UUID RETURNING id, pdf_path;`,
+    [id]
+  );
+  return res.rows[0] || null;
 };
 
 export const findNoteById = async (id) => {
@@ -84,8 +92,8 @@ export const updateNoteById = async (id, fields) => {
   return res.rows[0] || null;
 };
 
-export const findPublishedVideos = async ({ examId, subject, topic, limit, offset }) => {
-  const conditions = ["e.status = 'published'"];
+export const findPublishedVideos = async ({ examId, subject, topic, limit, offset, publishedOnly = true }) => {
+  const conditions = publishedOnly ? ["e.status = 'published'"] : [];
   const params = [];
 
   if (examId) {
@@ -101,27 +109,35 @@ export const findPublishedVideos = async ({ examId, subject, topic, limit, offse
     conditions.push(`COALESCE(v.topic, '') ILIKE $${params.length}`);
   }
 
-  const whereClause = conditions.join(" AND ");
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const countRes = await pool.query(
     `SELECT COUNT(*)::int AS total
      FROM public.videos v
      INNER JOIN public.exams e ON e.id = v.exam_id
-     WHERE ${whereClause};`,
+     ${whereClause};`,
     params
   );
 
   const listParams = [...params, limit, offset];
   const listRes = await pool.query(
-    `SELECT v.*, e.name AS exam_name, e.short_name AS exam_short_name
+    `SELECT v.*, e.name AS exam_name, e.short_name AS exam_short_name, e.status AS exam_status
      FROM public.videos v
      INNER JOIN public.exams e ON e.id = v.exam_id
-     WHERE ${whereClause}
+     ${whereClause}
      ORDER BY v.created_at DESC
      LIMIT $${listParams.length - 1} OFFSET $${listParams.length};`,
     listParams
   );
 
   return { rows: listRes.rows, total: countRes.rows[0].total };
+};
+
+export const deleteVideoById = async (id) => {
+  const res = await pool.query(
+    `DELETE FROM public.videos WHERE id = $1::UUID RETURNING id;`,
+    [id]
+  );
+  return res.rows[0] || null;
 };
 
 export const findVideoById = async (id) => {

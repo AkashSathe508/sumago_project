@@ -2,12 +2,18 @@ import { EXAM_CATEGORIES } from "../utils/examValidation.js";
 import {
   createExamDateService,
   createExamService,
+  deleteExamAdminService,
+  deleteExamDateAdminService,
   followExamService,
+  getExamAdminByIdService,
+  getExamDateAdminByIdService,
   getPublishedExamDetailsService,
   getStudentDashboardService,
   getStudentSummaryService,
   listCalendarDatesService,
   listClosingSoonService,
+  listExamDatesAdminService,
+  listExamsAdminService,
   listPublishedExamsService,
   unfollowExamService,
   updateExamDateService,
@@ -70,6 +76,88 @@ export const listClosingSoonController = async (req, res, next) => {
       success: true,
       count: dates.length,
       data: dates,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listExamsAdminController = async (req, res, next) => {
+  try {
+    const result = await listExamsAdminService(req.query);
+    res.status(200).json({
+      success: true,
+      count: result.items.length,
+      total: result.total,
+      page: result.page,
+      totalPages: result.totalPages,
+      data: result.items,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getExamAdminByIdController = async (req, res, next) => {
+  try {
+    const exam = await getExamAdminByIdService(req.params.id);
+    res.status(200).json({
+      success: true,
+      data: exam,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteExamAdminController = async (req, res, next) => {
+  try {
+    const data = await deleteExamAdminService(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: "Exam deleted successfully",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listExamDatesAdminController = async (req, res, next) => {
+  try {
+    const result = await listExamDatesAdminService(req.query);
+    res.status(200).json({
+      success: true,
+      count: result.items.length,
+      total: result.total,
+      page: result.page,
+      totalPages: result.totalPages,
+      data: result.items,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getExamDateAdminByIdController = async (req, res, next) => {
+  try {
+    const data = await getExamDateAdminByIdService(req.params.id);
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteExamDateAdminController = async (req, res, next) => {
+  try {
+    const data = await deleteExamDateAdminService(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: "Exam date deleted successfully",
+      data,
     });
   } catch (error) {
     next(error);

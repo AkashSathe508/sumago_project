@@ -19,9 +19,11 @@ import { findExamByIdAnyStatus } from "../models/exam.model.js";
 import { findExistingQuestionIds } from "../models/question.model.js";
 import {
   createAttempt,
+  deleteTestById,
   finalizeAttemptAndSaveResult,
   findAttemptById,
   findDailyTestByDate,
+  findExpiredOpenAttempts,
   findLatestAttempt,
   findOpenAttempt,
   findResultById,
@@ -29,13 +31,115 @@ import {
   findSubmittedResultForTestAndUser,
   findTestById,
   findTestQuestionsForGrading,
+  findTestQuestionsLinks,
   findTests,
+  hasTestResultsOrAnyAttempts,
   hasTestResultsOrOpenAttempts,
   insertTestWithQuestions,
+  saveAttemptAnswers,
   updateTestWithQuestions,
 } from "../models/examTest.model.js";
 
 const GRACE_SECONDS = 30;
+
+export const assertTestQuestionCountForStudent = (testType, questionCount) => {
+  if (testType === "mini" && (questionCount < 10 || questionCount > 20)) {
+    throw createHttpError(400, "Mini test must have between 10 and 20 questions");
+  }
+  if (testType === "daily" && (questionCount < 5 || questionCount > 10)) {
+    throw createHttpError(400, "Daily quiz must have between 5 and 10 questions");
+  }
+  if (questionCount < 1) {
+    throw createHttpError(400, "This test has no questions yet");
+  }
+};
+
+export const gradeTestAnswers = (
+  questions,
+  rawAnswers,
+  negativeMark = 0,
+  { strict = true } = {}
+) => {
+  const input =
+    rawAnswers && typeof rawAnswers === "object" && !Array.isArray(rawAnswers)
+      ? rawAnswers
+      : {};
+  let correct = 0;
+  let wrong = 0;
+  let skipped = 0;
+  let rawScore = 0;
+  const normalizedAnswers = {};
+
+  for (const q of questions) {
+    const rawChoice = input[q.id];
+    if (rawChoice === undefined || rawChoice === null || String(rawChoice).trim() === "") {
+      skipped += 1;
+      continue;
+    }
+
+    const choice = String(rawChoice).trim().toUpperCase();
+    if (!QUESTION_OPTIONS.includes(choice)) {
+      if (strict) {
+        throw createHttpError(
+          400,
+          `Invalid option "${rawChoice}" for question ${q.id}. Allowed: A, B, C, D`
+        );
+      }
+      skipped += 1;
+      continue;
+    }
+
+    normalizedAnswers[q.id] = choice;
+    if (choice === q.correct_option) {
+      correct += 1;
+      rawScore += 1;
+    } else {
+      wrong += 1;
+      rawScore -= Number(negativeMark || 0);
+    }
+  }
+
+  const total = questions.length;
+  const score = Math.max(0, Number(rawScore.toFixed(2)));
+  const percentage = total > 0 ? Number(((correct / total) * 100).toFixed(2)) : 0;
+  const level = calculateLevel(percentage);
+
+  return { score, correct, wrong, skipped, total, percentage, level, normalizedAnswers };
+};
+
+const finalizeExpiredAttemptWithSavedAnswers = async (attempt, test) => {
+  const questions = await findTestQuestionsForGrading(test.id);
+  const graded = gradeTestAnswers(questions, attempt.answers || {}, test.negative_mark, {
+    strict: false,
+  });
+  return finalizeAttemptAndSaveResult({
+    attemptId: attempt.id,
+    testId: test.id,
+    userId: attempt.user_id,
+    score: graded.score,
+    correct: graded.correct,
+    wrong: graded.wrong,
+    timeTaken: test.minutes * 60,
+    level: graded.level,
+    answers: graded.normalizedAnswers,
+  });
+};
+
+export const finalizeExpiredAttempts = async ({ userId = null } = {}) => {
+  const expired = await findExpiredOpenAttempts({ userId, graceSeconds: GRACE_SECONDS });
+  let finalizedCount = 0;
+
+  for (const row of expired) {
+    const saved = await finalizeExpiredAttemptWithSavedAnswers(row, {
+      id: row.test_id,
+      minutes: row.minutes,
+      negative_mark: row.negative_mark,
+    });
+    if (!saved.alreadySubmitted) finalizedCount += 1;
+  }
+
+  return { checked: expired.length, finalizedCount };
+};
 
 export const assertStudentCanAccessTest = (test, today = getTodayIST()) => {
   if (!test) {
@@ -281,12 +385,72 @@ export const updateTestService = async (testId, body) => {
   return updateTestWithQuestions(id, testFields, questionItems);
 };
 
+export const listTestsAdminService = async (query) => {
+  const { page, limit, offset } = parsePagination(query);
+  const examRaw = query.exam_id || query.exam;
+  const examId = examRaw ? assertValidUUID(examRaw, "exam_id") : null;
+
+  let type = null;
+  if (query.type) {
+    type = String(query.type).trim().toLowerCase();
+    if (!TEST_TYPES.includes(type)) {
+      throw createHttpError(400, `type must be one of: ${TEST_TYPES.join(", ")}`);
+    }
+  }
+
+  const { rows, total } = await findTests({
+    examId,
+    type,
+    limit,
+    offset,
+    forStudent: false,
+  });
+  return {
+    items: rows,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit) || 0,
+  };
+};
+
+export const getTestAdminByIdService = async (testId) => {
+  const id = assertValidUUID(testId, "test ID");
+  const test = await findTestById(id);
+  if (!test) {
+    throw createHttpError(404, "Test not found");
+  }
+  const questions = await findTestQuestionsLinks(id);
+  return {
+    ...test,
+    question_count: questions.length,
+    question_ids: questions.map((q) => q.question_id),
+    questions,
+  };
+};
+
+export const deleteTestAdminService = async (testId) => {
+  const id = assertValidUUID(testId, "test ID");
+  const existing = await findTestById(id);
+  if (!existing) {
+    throw createHttpError(404, "Test not found");
+  }
+  if (await hasTestResultsOrAnyAttempts(id)) {
+    throw createHttpError(
+      409,
+      "Cannot delete a test that has results or attempts"
+    );
+  }
+  await deleteTestById(id);
+  return { deleted: true, id };
+};
+
 const startOrResumeLoadedTest = async (test, userId, query = {}) => {
   const lang = resolveLang(query);
   const rawQuestions = await findSafeTestQuestions(test.id);
-  if (rawQuestions.length === 0) {
-    throw createHttpError(400, "This test has no questions yet");
-  }
+  assertTestQuestionCountForStudent(test.type, rawQuestions.length);
+
+  await finalizeExpiredAttempts({ userId });
 
   let attempt = await findOpenAttempt(test.id, userId);
   let resumed = false;
@@ -297,24 +461,14 @@ const startOrResumeLoadedTest = async (test, userId, query = {}) => {
     if (nowMs <= expiresMs + GRACE_SECONDS * 1000) {
       resumed = true;
     } else {
-      // Auto-finalise expired attempt
-      await finalizeAttemptAndSaveResult({
-        attemptId: attempt.id,
-        testId: test.id,
-        userId,
-        score: 0,
-        correct: 0,
-        wrong: 0,
-        timeTaken: test.minutes * 60,
-        level: "Beginner",
-        answers: {},
-      });
+      // Auto-finalise expired attempt by grading saved answers
+      await finalizeExpiredAttemptWithSavedAnswers(attempt, test);
       attempt = null;
 
       if (test.type === "daily") {
         throw createHttpError(
           400,
-          "Your attempt for today's daily quiz expired and was finalized"
+          "Your attempt for today's daily quiz expired and was finalized with your saved answers"
         );
       }
     }
@@ -343,12 +497,97 @@ const startOrResumeLoadedTest = async (test, userId, query = {}) => {
     started_at: attempt.started_at,
     expires_at: attempt.expires_at,
     remaining_seconds: remainingSeconds,
+    saved_answers: attempt.answers || {},
     test: {
       ...test,
       title: lang === "mr" ? test.title_mr || test.title : test.title,
     },
     total_questions: questions.length,
     questions,
+  };
+};
+
+export const saveAnswersService = async (testId, userId, body) => {
+  const id = assertValidUUID(testId, "test ID");
+  const payload = validateAllowedFields(body, ["answers", "attempt_id"], {
+    requireNonEmpty: true,
+  });
+
+  if (
+    !payload.answers ||
+    typeof payload.answers !== "object" ||
+    Array.isArray(payload.answers)
+  ) {
+    throw createHttpError(
+      400,
+      "answers must be an object mapping questionId to A, B, C, D, or null"
+    );
+  }
+
+  const test = await findTestById(id);
+  assertStudentCanAccessTest(test);
+
+  let attempt;
+  if (payload.attempt_id) {
+    const attemptId = assertValidUUID(payload.attempt_id, "attempt_id");
+    attempt = await findAttemptById(attemptId, id, userId);
+  } else {
+    attempt = await findOpenAttempt(id, userId);
+  }
+
+  if (!attempt) {
+    throw createHttpError(404, "No active test attempt found");
+  }
+  if (attempt.submitted_at) {
+    throw createHttpError(409, "This attempt has already been submitted");
+  }
+
+  const nowMs = Date.now();
+  const expiresMs = new Date(attempt.expires_at).getTime();
+  if (nowMs > expiresMs + GRACE_SECONDS * 1000) {
+    await finalizeExpiredAttemptWithSavedAnswers(attempt, test);
+    throw createHttpError(
+      400,
+      "Test time expired; attempt finalized with your saved answers"
+    );
+  }
+
+  const links = await findTestQuestionsLinks(id);
+  const validQuestionIds = new Set(links.map((l) => l.question_id));
+  const merged = { ...(attempt.answers || {}) };
+
+  for (const [qId, rawChoice] of Object.entries(payload.answers)) {
+    if (!validQuestionIds.has(qId)) {
+      throw createHttpError(400, `Question ${qId} does not belong to this test`);
+    }
+    if (rawChoice === null || rawChoice === undefined || String(rawChoice).trim() === "") {
+      delete merged[qId];
+      continue;
+    }
+    const choice = String(rawChoice).trim().toUpperCase();
+    if (!QUESTION_OPTIONS.includes(choice)) {
+      throw createHttpError(
+        400,
+        `Invalid option "${rawChoice}" for question ${qId}. Allowed: A, B, C, D`
+      );
+    }
+    merged[qId] = choice;
+  }
+
+  const updated = await saveAttemptAnswers(attempt.id, merged);
+  if (!updated) {
+    throw createHttpError(409, "This attempt has already been submitted");
+  }
+
+  const remainingSeconds = Math.max(
+    0,
+    Math.round((new Date(updated.expires_at).getTime() - Date.now()) / 1000)
+  );
+
+  return {
+    attempt_id: updated.id,
+    saved_answers: updated.answers || {},
+    remaining_seconds: remainingSeconds,
   };
 };
 
@@ -410,20 +649,10 @@ export const submitTestService = async (testId, userId, body) => {
   const expiresMs = new Date(attempt.expires_at).getTime();
 
   if (nowMs > expiresMs + GRACE_SECONDS * 1000) {
-    await finalizeAttemptAndSaveResult({
-      attemptId: attempt.id,
-      testId: id,
-      userId,
-      score: 0,
-      correct: 0,
-      wrong: 0,
-      timeTaken: test.minutes * 60,
-      level: "Beginner",
-      answers: {},
-    });
+    await finalizeExpiredAttemptWithSavedAnswers(attempt, test);
     throw createHttpError(
       400,
-      "Test time expired; late answers rejected and attempt finalized"
+      "Test time expired; late answers rejected and attempt finalized with your saved answers"
     );
   }
 
@@ -432,41 +661,17 @@ export const submitTestService = async (testId, userId, body) => {
     throw createHttpError(400, "This test has no questions to evaluate");
   }
 
-  let correct = 0;
-  let wrong = 0;
-  let skipped = 0;
-  let rawScore = 0;
-  const normalizedAnswers = {};
+  const {
+    score,
+    correct,
+    wrong,
+    skipped,
+    total,
+    percentage,
+    level,
+    normalizedAnswers,
+  } = gradeTestAnswers(questions, payload.answers, test.negative_mark, { strict: true });
 
-  for (const q of questions) {
-    const rawChoice = payload.answers[q.id];
-    if (rawChoice === undefined || rawChoice === null || String(rawChoice).trim() === "") {
-      skipped += 1;
-      continue;
-    }
-
-    const choice = String(rawChoice).trim().toUpperCase();
-    if (!QUESTION_OPTIONS.includes(choice)) {
-      throw createHttpError(
-        400,
-        `Invalid option "${rawChoice}" for question ${q.id}. Allowed: A, B, C, D`
-      );
-    }
-
-    normalizedAnswers[q.id] = choice;
-    if (choice === q.correct_option) {
-      correct += 1;
-      rawScore += 1;
-    } else {
-      wrong += 1;
-      rawScore -= Number(test.negative_mark || 0);
-    }
-  }
-
-  const total = questions.length;
-  const score = Math.max(0, Number(rawScore.toFixed(2)));
-  const percentage = Number(((correct / total) * 100).toFixed(2));
-  const level = calculateLevel(percentage);
   const timeTaken = Math.min(
     test.minutes * 60,
     Math.max(0, Math.round((nowMs - startedMs) / 1000))

@@ -10,6 +10,8 @@ import {
 } from "../utils/examValidation.js";
 import { findExamByIdAnyStatus } from "../models/exam.model.js";
 import {
+  deleteNoteById,
+  deleteVideoById,
   findNoteById,
   findPublishedNotes,
   findPublishedVideos,
@@ -65,6 +67,97 @@ export const listNotesService = async (query) => {
     total,
     totalPages: Math.ceil(total / limit) || 0,
   };
+};
+
+export const listNotesAdminService = async (query) => {
+  const { page, limit, offset } = parsePagination(query);
+  const examRaw = query.exam_id || query.exam;
+  const examId = examRaw ? assertValidUUID(examRaw, "exam_id") : null;
+  const subject = query.subject ? String(query.subject).trim() : null;
+  const topic = query.topic ? String(query.topic).trim() : null;
+
+  const { rows, total } = await findPublishedNotes({
+    examId,
+    subject,
+    topic,
+    limit,
+    offset,
+    publishedOnly: false,
+  });
+
+  return {
+    items: rows,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit) || 0,
+  };
+};
+
+export const getNoteAdminByIdService = async (noteId) => {
+  const id = assertValidUUID(noteId, "note ID");
+  const note = await findNoteById(id);
+  if (!note) {
+    throw createHttpError(404, "Note not found");
+  }
+  return note;
+};
+
+export const deleteNoteAdminService = async (noteId) => {
+  const id = assertValidUUID(noteId, "note ID");
+  const existing = await findNoteById(id);
+  if (!existing) {
+    throw createHttpError(404, "Note not found");
+  }
+  await deleteNoteById(id);
+  if (existing.pdf_path) {
+    await supabase.storage.from(MODULE4_BUCKET).remove([existing.pdf_path]);
+  }
+  return { deleted: true, id };
+};
+
+export const listVideosAdminService = async (query) => {
+  const { page, limit, offset } = parsePagination(query);
+  const examRaw = query.exam_id || query.exam;
+  const examId = examRaw ? assertValidUUID(examRaw, "exam_id") : null;
+  const subject = query.subject ? String(query.subject).trim() : null;
+  const topic = query.topic ? String(query.topic).trim() : null;
+
+  const { rows, total } = await findPublishedVideos({
+    examId,
+    subject,
+    topic,
+    limit,
+    offset,
+    publishedOnly: false,
+  });
+
+  return {
+    items: rows,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit) || 0,
+  };
+};
+
+export const getVideoAdminByIdService = async (videoId) => {
+  const id = assertValidUUID(videoId, "video ID");
+  const video = await findVideoById(id);
+  if (!video) {
+    throw createHttpError(404, "Video not found");
+  }
+  return video;
+};
+
+export const deleteVideoAdminService = async (videoId) => {
+  const id = assertValidUUID(videoId, "video ID");
+  const existing = await findVideoById(id);
+  if (!existing) {
+    throw createHttpError(404, "Video not found");
+  }
+  await deleteVideoById(id);
+  return { deleted: true, id };
 };
 
 export const getNoteDownloadUrlService = async (noteId, userRole) => {

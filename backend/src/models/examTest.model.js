@@ -110,6 +110,35 @@ export const hasTestResultsOrOpenAttempts = async (testId) => {
   return Boolean(res.rows[0]?.locked);
 };
 
+export const hasTestResultsOrAnyAttempts = async (testId) => {
+  const res = await pool.query(
+    `SELECT (
+       EXISTS (SELECT 1 FROM public.results WHERE test_id = $1::UUID)
+       OR EXISTS (SELECT 1 FROM public.test_attempts WHERE test_id = $1::UUID)
+     ) AS locked;`,
+    [testId]
+  );
+  return Boolean(res.rows[0]?.locked);
+};
+
+export const findTestQuestionsLinks = async (testId) => {
+  const res = await pool.query(
+    `SELECT question_id, section
+     FROM public.test_questions
+     WHERE test_id = $1::UUID;`,
+    [testId]
+  );
+  return res.rows;
+};
+
+export const deleteTestById = async (testId) => {
+  const res = await pool.query(
+    `DELETE FROM public.tests WHERE id = $1::UUID RETURNING id;`,
+    [testId]
+  );
+  return res.rows[0] || null;
+};
+
 // Safe projection: explicitly excludes correct_option and explanation
 export const findSafeTestQuestions = async (testId) => {
   const res = await pool.query(
@@ -275,6 +304,38 @@ export const findAttemptById = async (attemptId, testId, userId) => {
     [attemptId, testId, userId]
   );
   return res.rows[0] || null;
+};
+
+export const saveAttemptAnswers = async (attemptId, answers) => {
+  const res = await pool.query(
+    `UPDATE public.test_attempts
+     SET answers = $2::JSONB
+     WHERE id = $1::UUID AND submitted_at IS NULL
+     RETURNING id, test_id, user_id, started_at, expires_at, submitted_at, answers;`,
+    [attemptId, JSON.stringify(answers || {})]
+  );
+  return res.rows[0] || null;
+};
+
+export const findExpiredOpenAttempts = async ({ userId = null, graceSeconds = 30 } = {}) => {
+  const params = [graceSeconds];
+  const userClause = userId ? `AND a.user_id = $2::UUID` : "";
+  if (userId) params.push(userId);
+
+  const res = await pool.query(
+    `SELECT
+       a.id, a.test_id, a.user_id, a.started_at, a.expires_at, a.answers,
+       t.minutes, t.negative_mark::float AS negative_mark
+     FROM public.test_attempts a
+     INNER JOIN public.tests t ON t.id = a.test_id
+     WHERE a.submitted_at IS NULL
+       AND a.expires_at + ($1 * INTERVAL '1 second') < NOW()
+       ${userClause}
+     ORDER BY a.expires_at ASC
+     LIMIT 100;`,
+    params
+  );
+  return res.rows;
 };
 
 export const createAttempt = async (testId, userId, minutes) => {

@@ -1,5 +1,8 @@
 import {
   createGkPostService,
+  deleteGkPostAdminService,
+  getGkPostAdminByIdService,
+  listGkPostsAdminService,
   listGkPostsService,
   updateGkPostService,
 } from "../services/gk.service.js";
@@ -14,6 +17,47 @@ export const listGkPostsController = async (req, res, next) => {
       page: result.page,
       totalPages: result.totalPages,
       data: result.items,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listGkPostsAdminController = async (req, res, next) => {
+  try {
+    const result = await listGkPostsAdminService(req.query);
+    res.status(200).json({
+      success: true,
+      count: result.items.length,
+      total: result.total,
+      page: result.page,
+      totalPages: result.totalPages,
+      data: result.items,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getGkPostAdminByIdController = async (req, res, next) => {
+  try {
+    const data = await getGkPostAdminByIdService(req.params.id);
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteGkPostAdminController = async (req, res, next) => {
+  try {
+    const data = await deleteGkPostAdminService(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: "GK post deleted successfully",
+      data,
     });
   } catch (error) {
     next(error);

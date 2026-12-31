@@ -8,8 +8,10 @@ import {
   sanitizeHtml,
 } from "../utils/examValidation.js";
 import {
+  deleteGkPostById,
   findGkPostById,
   findGkPosts,
+  findGkPostsAdmin,
   insertGkPost,
   updateGkPostById,
 } from "../models/gk.model.js";
@@ -55,6 +57,56 @@ export const listGkPostsService = async (query) => {
     total,
     totalPages: Math.ceil(total / limit) || 0,
   };
+};
+
+export const listGkPostsAdminService = async (query) => {
+  const { page, limit, offset } = parsePagination(query);
+  const targetDate = query.date ? parseStrictDate(query.date, "date") : null;
+
+  let category = null;
+  if (query.category) {
+    category = String(query.category).trim().toLowerCase();
+    if (!GK_CATEGORIES.includes(category)) {
+      throw createHttpError(
+        400,
+        `Invalid GK category. Must be one of: ${GK_CATEGORIES.join(", ")}`
+      );
+    }
+  }
+
+  const { rows, total } = await findGkPostsAdmin({
+    targetDate,
+    category,
+    limit,
+    offset,
+  });
+
+  return {
+    items: rows,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit) || 0,
+  };
+};
+
+export const getGkPostAdminByIdService = async (gkId) => {
+  const id = assertValidUUID(gkId, "GK post ID");
+  const post = await findGkPostById(id);
+  if (!post) {
+    throw createHttpError(404, "GK post not found");
+  }
+  return post;
+};
+
+export const deleteGkPostAdminService = async (gkId) => {
+  const id = assertValidUUID(gkId, "GK post ID");
+  const existing = await findGkPostById(id);
+  if (!existing) {
+    throw createHttpError(404, "GK post not found");
+  }
+  await deleteGkPostById(id);
+  return { deleted: true, id };
 };
 
 export const createGkPostService = async (body) => {

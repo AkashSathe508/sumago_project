@@ -1,5 +1,7 @@
 import {
   createQuestionService,
+  deleteQuestionAdminService,
+  getQuestionAdminByIdService,
   listQuestionsAdminService,
   updateQuestionService,
   uploadQuestionsExcelService,
@@ -15,6 +17,31 @@ export const listQuestionsAdminController = async (req, res, next) => {
       page: result.page,
       totalPages: result.totalPages,
       data: result.items,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getQuestionAdminByIdController = async (req, res, next) => {
+  try {
+    const data = await getQuestionAdminByIdService(req.params.id);
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteQuestionAdminController = async (req, res, next) => {
+  try {
+    const data = await deleteQuestionAdminService(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: "Question deleted successfully",
+      data,
     });
   } catch (error) {
     next(error);

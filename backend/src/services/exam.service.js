@@ -14,6 +14,8 @@ import {
   resolveLang,
 } from "../utils/examValidation.js";
 import {
+  deleteExamById,
+  deleteExamDateById,
   deleteFollow,
   fetchStudentDashboardData,
   fetchStudentSummaryData,
@@ -22,8 +24,11 @@ import {
   findDatesByExamId,
   findExamByIdAnyStatus,
   findExamDateById,
+  findExamDatesAdmin,
+  findExamsAdmin,
   findPublishedExamById,
   findPublishedExams,
+  getExamDependencyCounts,
   insertExam,
   insertExamDate,
   insertFollow,
@@ -154,6 +159,153 @@ export const listClosingSoonService = async (query) => {
     ...r,
     exam_name: lang === "mr" ? r.exam_name_mr || r.exam_name : r.exam_name,
   }));
+};
+
+export const listExamsAdminService = async (query) => {
+  const { page, limit, offset } = parsePagination(query);
+
+  let category = null;
+  if (query.category) {
+    category = String(query.category).trim();
+    if (!EXAM_CATEGORIES.includes(category)) {
+      throw createHttpError(
+        400,
+        `Invalid category. Must be one of: ${EXAM_CATEGORIES.join(", ")}`
+      );
+    }
+  }
+
+  let status = null;
+  if (query.status) {
+    status = String(query.status).trim().toLowerCase();
+    if (!EXAM_STATUSES.includes(status)) {
+      throw createHttpError(400, `status must be draft or published`);
+    }
+  }
+
+  const q = query.q ? String(query.q).trim() : null;
+  const { rows, total } = await findExamsAdmin({ category, status, q, limit, offset });
+
+  return {
+    items: rows,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit) || 0,
+  };
+};
+
+export const getExamAdminByIdService = async (examId) => {
+  const id = assertValidUUID(examId, "exam ID");
+  const exam = await findExamByIdAnyStatus(id);
+  if (!exam) {
+    throw createHttpError(404, "Exam not found");
+  }
+  const dates = await findDatesByExamId(id);
+  return {
+    ...exam,
+    dates: dates.map((d) => ({
+      ...d,
+      date: typeof d.date === "string" ? d.date : d.date.toISOString().slice(0, 10),
+    })),
+  };
+};
+
+export const deleteExamAdminService = async (examId) => {
+  const id = assertValidUUID(examId, "exam ID");
+  const existing = await findExamByIdAnyStatus(id);
+  if (!existing) {
+    throw createHttpError(404, "Exam not found");
+  }
+
+  const deps = await getExamDependencyCounts(id);
+  const blockers = [];
+  if (deps.follows > 0) blockers.push(`${deps.follows} follow(s)`);
+  if (deps.dates > 0) blockers.push(`${deps.dates} date(s)`);
+  if (deps.notes > 0) blockers.push(`${deps.notes} note(s)`);
+  if (deps.videos > 0) blockers.push(`${deps.videos} video(s)`);
+  if (deps.questions > 0) blockers.push(`${deps.questions} question(s)`);
+  if (deps.tests > 0) blockers.push(`${deps.tests} test(s)`);
+
+  if (blockers.length > 0) {
+    throw createHttpError(
+      409,
+      `Cannot delete exam with linked records (${blockers.join(", ")}). Unpublish it instead.`
+    );
+  }
+
+  await deleteExamById(id);
+  return { deleted: true, id };
+};
+
+export const listExamDatesAdminService = async (query) => {
+  const { page, limit, offset } = parsePagination(query);
+  const examId = query.exam_id ? assertValidUUID(query.exam_id, "exam_id") : null;
+
+  let dateType = null;
+  if (query.date_type) {
+    dateType = String(query.date_type).trim();
+    if (!DATE_TYPES.includes(dateType)) {
+      throw createHttpError(400, `date_type must be one of: ${DATE_TYPES.join(", ")}`);
+    }
+  }
+
+  let startDate = null;
+  let endDate = null;
+  if (query.month !== undefined || query.year !== undefined) {
+    const today = getTodayIST();
+    const year = query.year
+      ? parsePositiveInt(query.year, "year")
+      : Number(today.slice(0, 4));
+    const month = query.month ? parsePositiveInt(query.month, "month") : null;
+    if (month && (month < 1 || month > 12)) {
+      throw createHttpError(400, "Invalid month. Must be between 1 and 12");
+    }
+    if (month) {
+      startDate = `${year}-${String(month).padStart(2, "0")}-01`;
+      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      endDate = `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+    } else {
+      startDate = `${year}-01-01`;
+      endDate = `${year}-12-31`;
+    }
+  }
+
+  const { rows, total } = await findExamDatesAdmin({
+    examId,
+    dateType,
+    startDate,
+    endDate,
+    limit,
+    offset,
+  });
+
+  return {
+    items: rows,
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit) || 0,
+  };
+};
+
+export const getExamDateAdminByIdService = async (dateId) => {
+  const id = assertValidUUID(dateId, "exam date ID");
+  const dateRow = await findExamDateById(id);
+  if (!dateRow) {
+    throw createHttpError(404, "Exam date not found");
+  }
+  return dateRow;
+};
+
+export const deleteExamDateAdminService = async (dateId) => {
+  const id = assertValidUUID(dateId, "exam date ID");
+  const existing = await findExamDateById(id);
+  if (!existing) {
+    throw createHttpError(404, "Exam date not found");
+  }
+  await deleteExamDateById(id);
+  return { deleted: true, id };
 };
 
 export const createExamService = async (body) => {

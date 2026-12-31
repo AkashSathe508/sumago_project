@@ -55,6 +55,110 @@ export const findExamByIdAnyStatus = async (id) => {
   return res.rows[0] || null;
 };
 
+export const findExamsAdmin = async ({ category, status, q, limit, offset }) => {
+  const conditions = [];
+  const params = [];
+
+  if (category) {
+    params.push(category);
+    conditions.push(`category = $${params.length}`);
+  }
+  if (status) {
+    params.push(status);
+    conditions.push(`status = $${params.length}`);
+  }
+  if (q) {
+    params.push(`%${q}%`);
+    conditions.push(
+      `(name ILIKE $${params.length} OR COALESCE(short_name, '') ILIKE $${params.length} OR COALESCE(conducted_by, '') ILIKE $${params.length})`
+    );
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const countRes = await pool.query(
+    `SELECT COUNT(*)::int AS total FROM public.exams ${whereClause};`,
+    params
+  );
+
+  const listParams = [...params, limit, offset];
+  const listRes = await pool.query(
+    `SELECT * FROM public.exams ${whereClause}
+     ORDER BY created_at DESC, name ASC
+     LIMIT $${listParams.length - 1} OFFSET $${listParams.length};`,
+    listParams
+  );
+  return { rows: listRes.rows, total: countRes.rows[0].total };
+};
+
+export const getExamDependencyCounts = async (examId) => {
+  const res = await pool.query(
+    `SELECT
+       (SELECT COUNT(*)::int FROM public.follows WHERE exam_id = $1::UUID) AS follows,
+       (SELECT COUNT(*)::int FROM public.exam_dates WHERE exam_id = $1::UUID) AS dates,
+       (SELECT COUNT(*)::int FROM public.notes WHERE exam_id = $1::UUID) AS notes,
+       (SELECT COUNT(*)::int FROM public.videos WHERE exam_id = $1::UUID) AS videos,
+       (SELECT COUNT(*)::int FROM public.questions WHERE exam_id = $1::UUID) AS questions,
+       (SELECT COUNT(*)::int FROM public.tests WHERE exam_id = $1::UUID) AS tests;`,
+    [examId]
+  );
+  return res.rows[0];
+};
+
+export const deleteExamById = async (examId) => {
+  const res = await pool.query(
+    `DELETE FROM public.exams WHERE id = $1::UUID RETURNING id;`,
+    [examId]
+  );
+  return res.rows[0] || null;
+};
+
+export const findExamDatesAdmin = async ({ examId, dateType, startDate, endDate, limit, offset }) => {
+  const conditions = [];
+  const params = [];
+
+  if (examId) {
+    params.push(examId);
+    conditions.push(`d.exam_id = $${params.length}::UUID`);
+  }
+  if (dateType) {
+    params.push(dateType);
+    conditions.push(`d.date_type = $${params.length}`);
+  }
+  if (startDate && endDate) {
+    params.push(startDate, endDate);
+    conditions.push(`d.date BETWEEN $${params.length - 1}::DATE AND $${params.length}::DATE`);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const countRes = await pool.query(
+    `SELECT COUNT(*)::int AS total FROM public.exam_dates d ${whereClause};`,
+    params
+  );
+
+  const listParams = [...params, limit, offset];
+  const listRes = await pool.query(
+    `SELECT
+       d.id, d.exam_id, d.date_type, TO_CHAR(d.date, 'YYYY-MM-DD') AS date,
+       d.official_link, d.created_at, d.updated_at,
+       e.name AS exam_name, e.short_name AS exam_short_name, e.status AS exam_status
+     FROM public.exam_dates d
+     INNER JOIN public.exams e ON e.id = d.exam_id
+     ${whereClause}
+     ORDER BY d.date DESC, e.name ASC
+     LIMIT $${listParams.length - 1} OFFSET $${listParams.length};`,
+    listParams
+  );
+  return { rows: listRes.rows, total: countRes.rows[0].total };
+};
+
+export const deleteExamDateById = async (dateId) => {
+  const res = await pool.query(
+    `DELETE FROM public.exam_dates WHERE id = $1::UUID RETURNING id;`,
+    [dateId]
+  );
+  return res.rows[0] || null;
+};
+
 export const findDatesByExamId = async (examId) => {
   const res = await pool.query(
     `SELECT * FROM public.exam_dates WHERE exam_id = $1::UUID ORDER BY date ASC, created_at ASC;`,

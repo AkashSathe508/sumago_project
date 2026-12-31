@@ -40,6 +40,14 @@ export const findQuestionById = async (id) => {
   return res.rows[0] || null;
 };
 
+export const deleteQuestionById = async (id) => {
+  const res = await pool.query(
+    `DELETE FROM public.questions WHERE id = $1::UUID RETURNING id;`,
+    [id]
+  );
+  return res.rows[0] || null;
+};
+
 export const findExistingQuestionIds = async (ids) => {
   if (!ids || ids.length === 0) return [];
   const res = await pool.query(
