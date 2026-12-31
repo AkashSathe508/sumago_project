@@ -825,7 +825,7 @@ test("M4-08..13, M4-15: Questions, Excel upload, Tests, Server timer/expiry, Sco
   }
 });
 
-test("Phase 2: Autosave/resume, expiry grading, lazy finalization, question-count limits, admin GET/DELETE, 403/409 guards, Storage cleanup", async () => {
+test("M4-10, M4-19: Autosave/resume, expiry grading, lazy finalization, question-count limits, admin GET/DELETE, 403/409 guards, Storage cleanup", async () => {
   const examId = createdExamIds[0];
   const dummyId = "00000000-0000-0000-0000-000000000000";
 
