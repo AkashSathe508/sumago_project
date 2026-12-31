@@ -1,6 +1,11 @@
 import nodemailer from "nodemailer";
 
 let transporter = null;
+let customEmailSender = null;
+
+export const setExamEmailSender = (senderFn) => {
+  customEmailSender = typeof senderFn === "function" ? senderFn : null;
+};
 
 const getTransporter = () => {
   if (transporter) return transporter;
@@ -29,6 +34,10 @@ export const isEmailSendingDisabled = () => {
 };
 
 export const sendExamReminderEmail = async (to, subject, text) => {
+  if (customEmailSender) {
+    return customEmailSender(to, subject, text);
+  }
+
   if (isEmailSendingDisabled() || !process.env.SMTP_HOST || !process.env.SMTP_USER) {
     return { skipped: true };
   }

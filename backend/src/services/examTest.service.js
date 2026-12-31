@@ -30,11 +30,24 @@ import {
   findTestById,
   findTestQuestionsForGrading,
   findTests,
+  hasTestResultsOrOpenAttempts,
   insertTestWithQuestions,
   updateTestWithQuestions,
 } from "../models/examTest.model.js";
 
 const GRACE_SECONDS = 30;
+
+export const assertStudentCanAccessTest = (test, today = getTodayIST()) => {
+  if (!test) {
+    throw createHttpError(404, "Test not found");
+  }
+  if (test.exam_id && test.exam_status !== "published") {
+    throw createHttpError(404, "Test not found");
+  }
+  if (test.type === "daily" && test.quiz_date && test.quiz_date > today) {
+    throw createHttpError(403, "This daily quiz is not available yet");
+  }
+};
 
 const shuffleArray = (items) => {
   const arr = [...items];
@@ -121,7 +134,15 @@ export const listTestsService = async (query) => {
     }
   }
 
-  const { rows, total } = await findTests({ examId, type, limit, offset });
+  const today = getTodayIST();
+  const { rows, total } = await findTests({
+    examId,
+    type,
+    limit,
+    offset,
+    forStudent: true,
+    today,
+  });
   return {
     items: rows.map((t) => ({
       ...t,
@@ -251,6 +272,12 @@ export const updateTestService = async (testId, body) => {
   }
 
   const questionItems = await normalizeTestQuestionsInput(data);
+  if (questionItems !== null && (await hasTestResultsOrOpenAttempts(id))) {
+    throw createHttpError(
+      409,
+      "Cannot modify questions of a test that has results or open attempts"
+    );
+  }
   return updateTestWithQuestions(id, testFields, questionItems);
 };
 
@@ -328,9 +355,7 @@ const startOrResumeLoadedTest = async (test, userId, query = {}) => {
 export const startOrResumeTestService = async (testId, userId, query = {}) => {
   const id = assertValidUUID(testId, "test ID");
   const test = await findTestById(id);
-  if (!test) {
-    throw createHttpError(404, "Test not found");
-  }
+  assertStudentCanAccessTest(test);
   return startOrResumeLoadedTest(test, userId, query);
 };
 
@@ -340,6 +365,7 @@ export const getTodayQuizService = async (userId, query = {}) => {
   if (!test) {
     throw createHttpError(404, "No daily quiz is scheduled for today");
   }
+  assertStudentCanAccessTest(test, today);
   return startOrResumeLoadedTest(test, userId, query);
 };
 
@@ -361,9 +387,7 @@ export const submitTestService = async (testId, userId, body) => {
   }
 
   const test = await findTestById(id);
-  if (!test) {
-    throw createHttpError(404, "Test not found");
-  }
+  assertStudentCanAccessTest(test);
 
   let attempt;
   if (payload.attempt_id) {

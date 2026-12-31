@@ -24,9 +24,10 @@ const errorHandler = (err, req, res, next) => {
   // Multer upload errors
   else if (err.name === "MulterError") {
     statusCode = err.code === "LIMIT_FILE_SIZE" ? 400 : 400;
+    const maxMb = req.uploadMaxSizeMb || 10;
     message =
       err.code === "LIMIT_FILE_SIZE"
-        ? "File size exceeds the 10 MB limit"
+        ? `File size exceeds the ${maxMb} MB limit`
         : err.message;
   }
   // PostgreSQL error codes

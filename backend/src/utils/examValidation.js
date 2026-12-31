@@ -1,3 +1,4 @@
+import sanitizeHtmlLib from "sanitize-html";
 import { createHttpError, parseStrictDate } from "./validation.js";
 
 export const EXAM_CATEGORIES = [
@@ -96,12 +97,20 @@ export const assertValidYouTubeUrl = (url) => {
 
 export const sanitizeHtml = (input) => {
   if (typeof input !== "string") return "";
-  return input
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-    .replace(/<\/?(?:iframe|object|embed|style)\b[^>]*>/gi, "")
-    .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/javascript:/gi, "")
-    .trim();
+  return sanitizeHtmlLib(input, {
+    allowedTags: [
+      "p", "br", "b", "i", "em", "strong", "u", "s",
+      "ul", "ol", "li", "blockquote",
+      "h1", "h2", "h3", "h4", "h5", "h6",
+      "a", "code", "pre", "hr",
+      "table", "thead", "tbody", "tr", "th", "td",
+    ],
+    allowedAttributes: {
+      a: ["href", "title", "target", "rel"],
+    },
+    allowedSchemes: ["http", "https", "mailto"],
+    disallowedTagsMode: "discard",
+  }).trim();
 };
 
 export const validateQuestionPayload = (data, isPartial = false) => {

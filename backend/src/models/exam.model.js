@@ -177,25 +177,44 @@ export const insertExamDate = async ({ exam_id, date_type, date, official_link }
   return res.rows[0];
 };
 
-export const updateExamDateById = async (id, fields) => {
-  const keys = Object.keys(fields);
-  const sets = keys.map((key, idx) =>
-    key === "exam_id"
-      ? `${key} = $${idx + 2}::UUID`
-      : key === "date"
-        ? `${key} = $${idx + 2}::DATE`
-        : `${key} = $${idx + 2}`
-  );
-  sets.push("updated_at = NOW()");
+export const updateExamDateById = async (id, fields, { clearReminders = false } = {}) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
 
-  const res = await pool.query(
-    `UPDATE public.exam_dates
-     SET ${sets.join(", ")}
-     WHERE id = $1::UUID
-     RETURNING id, exam_id, date_type, TO_CHAR(date, 'YYYY-MM-DD') AS date, official_link, created_at, updated_at;`,
-    [id, ...keys.map((k) => fields[k])]
-  );
-  return res.rows[0] || null;
+    const keys = Object.keys(fields);
+    const sets = keys.map((key, idx) =>
+      key === "exam_id"
+        ? `${key} = $${idx + 2}::UUID`
+        : key === "date"
+          ? `${key} = $${idx + 2}::DATE`
+          : `${key} = $${idx + 2}`
+    );
+    sets.push("updated_at = NOW()");
+
+    const res = await client.query(
+      `UPDATE public.exam_dates
+       SET ${sets.join(", ")}
+       WHERE id = $1::UUID
+       RETURNING id, exam_id, date_type, TO_CHAR(date, 'YYYY-MM-DD') AS date, official_link, created_at, updated_at;`,
+      [id, ...keys.map((k) => fields[k])]
+    );
+
+    if (clearReminders && res.rows[0]) {
+      await client.query(
+        `DELETE FROM public.reminder_log WHERE exam_date_id = $1::UUID;`,
+        [id]
+      );
+    }
+
+    await client.query("COMMIT");
+    return res.rows[0] || null;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
 };
 
 export const insertFollow = async (userId, examId) => {

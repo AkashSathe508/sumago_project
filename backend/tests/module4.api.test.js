@@ -4,12 +4,13 @@ process.env.ENABLE_EXAM_REMINDER_CRON = "false";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
-import xlsx from "xlsx";
+import ExcelJS from "exceljs";
 import app from "../src/app.js";
 import pool from "../src/config/db.js";
 import supabase from "../src/config/supabase.js";
 import { MODULE4_BUCKET } from "../src/services/examContent.service.js";
 import { runExamRemindersNow } from "../src/services/examReminder.service.js";
+import { setExamEmailSender } from "../src/utils/examMailer.js";
 import { addDaysToDateStr, getTodayIST } from "../src/utils/examValidation.js";
 
 let server;
@@ -289,11 +290,25 @@ test("M4-03, M4-04, M4-05, M4-17: Dates, closing-soon, follow/unfollow, dashboar
   assert.equal(sumRes.status, 200);
   assert.equal(sumRes.json.data.followed_exams, 1);
 
-  // Reminder job sends once and deduplicates via reminder_log
-  const rem1 = await runExamRemindersNow(today);
-  assert.ok(rem1.sentCount >= 2);
-  const rem2 = await runExamRemindersNow(today);
-  assert.equal(rem2.sentCount, 0);
+  // Skipped emails must release reminder_log claims and NOT count as sent
+  const remSkipped = await runExamRemindersNow(today);
+  assert.equal(remSkipped.sentCount, 0);
+  assert.ok(remSkipped.skippedEmail >= 2);
+
+  // Reminder job sends once and deduplicates via reminder_log (with injected mailer)
+  const sentEmails = [];
+  setExamEmailSender(async (to, subject) => {
+    sentEmails.push({ to, subject });
+    return { messageId: `mock-${sentEmails.length}` };
+  });
+  try {
+    const rem1 = await runExamRemindersNow(today);
+    assert.ok(rem1.sentCount >= 2);
+    const rem2 = await runExamRemindersNow(today);
+    assert.equal(rem2.sentCount, 0);
+  } finally {
+    setExamEmailSender(null);
+  }
 
   // Unfollow
   const unfollowRes = await api(`/api/exams/${examId}/follow`, {
@@ -477,33 +492,54 @@ test("M4-08..13, M4-15: Questions, Excel upload, Tests, Server timer/expiry, Sco
     createdQuestionIds.push(qRes.json.data.id);
   }
 
-  // M4-09 Excel upload: 1 valid row + 1 invalid duplicate-option row
-  const wb = xlsx.utils.book_new();
-  const ws = xlsx.utils.json_to_sheet([
-    {
-      question: "m4test_Excel_Valid?",
-      option_a: "Alpha",
-      option_b: "Beta",
-      option_c: "Gamma",
-      option_d: "Delta",
-      correct_option: "B",
-      explanation: "Excel explanation",
-      topic: "m4test_Topic",
-      difficulty: "medium",
-    },
-    {
-      question: "m4test_Excel_Invalid?",
-      option_a: "Dup",
-      option_b: "dup",
-      option_c: "Gamma",
-      option_d: "Delta",
-      correct_option: "A",
-      topic: "m4test_Topic",
-      difficulty: "easy",
-    },
-  ]);
-  xlsx.utils.book_append_sheet(wb, ws, "Questions");
-  const excelBuf = xlsx.write(wb, { type: "buffer", bookType: "xlsx" });
+  // M4-09 Excel upload: 1 valid row (with Marathi) + 1 invalid duplicate-option row
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Questions");
+  sheet.columns = [
+    { header: "question", key: "question" },
+    { header: "question_mr", key: "question_mr" },
+    { header: "option_a", key: "option_a" },
+    { header: "option_b", key: "option_b" },
+    { header: "option_c", key: "option_c" },
+    { header: "option_d", key: "option_d" },
+    { header: "option_a_mr", key: "option_a_mr" },
+    { header: "option_b_mr", key: "option_b_mr" },
+    { header: "option_c_mr", key: "option_c_mr" },
+    { header: "option_d_mr", key: "option_d_mr" },
+    { header: "correct_option", key: "correct_option" },
+    { header: "explanation", key: "explanation" },
+    { header: "explanation_mr", key: "explanation_mr" },
+    { header: "topic", key: "topic" },
+    { header: "difficulty", key: "difficulty" },
+  ];
+  sheet.addRow({
+    question: "m4test_Excel_Valid?",
+    question_mr: "m4test_मराठी प्रश्न?",
+    option_a: "Alpha",
+    option_b: "Beta",
+    option_c: "Gamma",
+    option_d: "Delta",
+    option_a_mr: "अल्फा",
+    option_b_mr: "बीटा",
+    option_c_mr: "गॅमा",
+    option_d_mr: "डेल्टा",
+    correct_option: "B",
+    explanation: "Excel explanation",
+    explanation_mr: "मराठी स्पष्टीकरण",
+    topic: "m4test_Topic",
+    difficulty: "medium",
+  });
+  sheet.addRow({
+    question: "m4test_Excel_Invalid?",
+    option_a: "Dup",
+    option_b: "dup",
+    option_c: "Gamma",
+    option_d: "Delta",
+    correct_option: "A",
+    topic: "m4test_Topic",
+    difficulty: "easy",
+  });
+  const excelBuf = Buffer.from(await workbook.xlsx.writeBuffer());
 
   const excelForm = new FormData();
   excelForm.append("exam_id", examId);

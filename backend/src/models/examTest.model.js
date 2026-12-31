@@ -1,6 +1,18 @@
 import pool from "../config/db.js";
+import { createHttpError } from "../utils/validation.js";
 
-export const findTests = async ({ examId, type, limit, offset }) => {
+const mapDailyQuizUniqueError = (err) => {
+  if (
+    err?.code === "23505" &&
+    (err.constraint === "uq_tests_daily_quiz_date" ||
+      String(err.message || "").includes("uq_tests_daily_quiz_date"))
+  ) {
+    throw createHttpError(409, "A daily quiz already exists for this quiz_date");
+  }
+  throw err;
+};
+
+export const findTests = async ({ examId, type, limit, offset, forStudent = true, today = null }) => {
   const conditions = [];
   const params = [];
 
@@ -12,11 +24,21 @@ export const findTests = async ({ examId, type, limit, offset }) => {
     params.push(type);
     conditions.push(`t.type = $${params.length}`);
   }
+  if (forStudent) {
+    conditions.push(`(t.exam_id IS NULL OR e.status = 'published')`);
+    if (today) {
+      params.push(today);
+      conditions.push(`(t.type <> 'daily' OR t.quiz_date IS NULL OR t.quiz_date <= $${params.length}::DATE)`);
+    }
+  }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
   const countRes = await pool.query(
-    `SELECT COUNT(*)::int AS total FROM public.tests t ${whereClause};`,
+    `SELECT COUNT(*)::int AS total
+     FROM public.tests t
+     LEFT JOIN public.exams e ON e.id = t.exam_id
+     ${whereClause};`,
     params
   );
 
@@ -27,13 +49,13 @@ export const findTests = async ({ examId, type, limit, offset }) => {
       t.negative_mark::float AS negative_mark,
       TO_CHAR(t.quiz_date, 'YYYY-MM-DD') AS quiz_date,
       t.created_at, t.updated_at,
-      e.name AS exam_name, e.short_name AS exam_short_name,
+      e.name AS exam_name, e.short_name AS exam_short_name, e.status AS exam_status,
       COUNT(tq.question_id)::int AS question_count
      FROM public.tests t
      LEFT JOIN public.exams e ON e.id = t.exam_id
      LEFT JOIN public.test_questions tq ON tq.test_id = t.id
      ${whereClause}
-     GROUP BY t.id, e.name, e.short_name
+     GROUP BY t.id, e.name, e.short_name, e.status
      ORDER BY t.created_at DESC
      LIMIT $${listParams.length - 1} OFFSET $${listParams.length};`,
     listParams
@@ -49,7 +71,7 @@ export const findTestById = async (testId) => {
       t.negative_mark::float AS negative_mark,
       TO_CHAR(t.quiz_date, 'YYYY-MM-DD') AS quiz_date,
       t.created_at, t.updated_at,
-      e.name AS exam_name, e.short_name AS exam_short_name
+      e.name AS exam_name, e.short_name AS exam_short_name, e.status AS exam_status
      FROM public.tests t
      LEFT JOIN public.exams e ON e.id = t.exam_id
      WHERE t.id = $1::UUID;`,
@@ -65,15 +87,27 @@ export const findDailyTestByDate = async (quizDate) => {
       t.negative_mark::float AS negative_mark,
       TO_CHAR(t.quiz_date, 'YYYY-MM-DD') AS quiz_date,
       t.created_at, t.updated_at,
-      e.name AS exam_name, e.short_name AS exam_short_name
+      e.name AS exam_name, e.short_name AS exam_short_name, e.status AS exam_status
      FROM public.tests t
      LEFT JOIN public.exams e ON e.id = t.exam_id
      WHERE t.type = 'daily' AND t.quiz_date = $1::DATE
+       AND (t.exam_id IS NULL OR e.status = 'published')
      ORDER BY t.created_at DESC
      LIMIT 1;`,
     [quizDate]
   );
   return res.rows[0] || null;
+};
+
+export const hasTestResultsOrOpenAttempts = async (testId) => {
+  const res = await pool.query(
+    `SELECT (
+       EXISTS (SELECT 1 FROM public.results WHERE test_id = $1::UUID)
+       OR EXISTS (SELECT 1 FROM public.test_attempts WHERE test_id = $1::UUID AND submitted_at IS NULL)
+     ) AS locked;`,
+    [testId]
+  );
+  return Boolean(res.rows[0]?.locked);
 };
 
 // Safe projection: explicitly excludes correct_option and explanation
@@ -148,7 +182,7 @@ export const insertTestWithQuestions = async (testData, questionItems) => {
     return { ...created, question_count: questionItems.length };
   } catch (err) {
     await client.query("ROLLBACK");
-    throw err;
+    mapDailyQuizUniqueError(err);
   } finally {
     client.release();
   }
@@ -206,7 +240,7 @@ export const updateTestWithQuestions = async (testId, fields, questionItems) => 
     return updated;
   } catch (err) {
     await client.query("ROLLBACK");
-    throw err;
+    mapDailyQuizUniqueError(err);
   } finally {
     client.release();
   }
@@ -244,13 +278,26 @@ export const findAttemptById = async (attemptId, testId, userId) => {
 };
 
 export const createAttempt = async (testId, userId, minutes) => {
-  const res = await pool.query(
-    `INSERT INTO public.test_attempts (test_id, user_id, started_at, expires_at)
-     VALUES ($1::UUID, $2::UUID, NOW(), NOW() + ($3 * INTERVAL '1 minute'))
-     RETURNING *, EXTRACT(EPOCH FROM (expires_at - NOW()))::int AS remaining_seconds;`,
-    [testId, userId, minutes]
-  );
-  return res.rows[0];
+  try {
+    const res = await pool.query(
+      `INSERT INTO public.test_attempts (test_id, user_id, started_at, expires_at)
+       VALUES ($1::UUID, $2::UUID, NOW(), NOW() + ($3 * INTERVAL '1 minute'))
+       RETURNING *, EXTRACT(EPOCH FROM (expires_at - NOW()))::int AS remaining_seconds;`,
+      [testId, userId, minutes]
+    );
+    return res.rows[0];
+  } catch (err) {
+    if (
+      err?.code === "23505" &&
+      (err.constraint === "uq_test_attempts_open" ||
+        String(err.message || "").includes("uq_test_attempts_open"))
+    ) {
+      const existing = await findOpenAttempt(testId, userId);
+      if (existing) return existing;
+      throw createHttpError(409, "An open attempt already exists for this test");
+    }
+    throw err;
+  }
 };
 
 export const finalizeAttemptAndSaveResult = async ({

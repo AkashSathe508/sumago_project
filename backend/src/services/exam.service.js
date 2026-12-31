@@ -270,7 +270,8 @@ export const updateExamDateService = async (dateId, body) => {
     data.official_link = assertValidHttpUrl(data.official_link, "official_link");
   }
 
-  return updateExamDateById(id, data);
+  const dateChanged = data.date !== undefined && data.date !== existing.date;
+  return updateExamDateById(id, data, { clearReminders: dateChanged });
 };
 
 export const followExamService = async (userId, examId) => {

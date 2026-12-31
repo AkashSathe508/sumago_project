@@ -5,10 +5,11 @@ import { addDaysToDateStr, getTodayIST } from "../utils/examValidation.js";
 
 let scheduledTask = null;
 
-export const runExamRemindersNow = async (referenceDate = null) => {
+export const runExamRemindersNow = async (referenceDate = null, options = {}) => {
   const today = referenceDate || getTodayIST();
   const oneDayAhead = addDaysToDateStr(today, 1);
   const threeDaysAhead = addDaysToDateStr(today, 3);
+  const sendEmail = options.sendEmail || sendExamReminderEmail;
 
   const res = await pool.query(
     `SELECT
@@ -40,6 +41,7 @@ export const runExamRemindersNow = async (referenceDate = null) => {
   );
 
   let sentCount = 0;
+  let skippedEmail = 0;
   let skippedDuplicate = 0;
 
   for (const row of res.rows) {
@@ -68,8 +70,14 @@ export const runExamRemindersNow = async (referenceDate = null) => {
     ].join("\n");
 
     try {
-      await sendExamReminderEmail(row.email, subject, text);
-      sentCount += 1;
+      const dispatch = await sendEmail(row.email, subject, text);
+      if (dispatch && dispatch.skipped === true) {
+        // Release claim when SMTP is disabled/unconfigured so reminders are not lost
+        await pool.query(`DELETE FROM public.reminder_log WHERE id = $1::UUID;`, [logId]);
+        skippedEmail += 1;
+      } else {
+        sentCount += 1;
+      }
     } catch (err) {
       // Remove log entry if email dispatch fails so it can retry
       await pool.query(`DELETE FROM public.reminder_log WHERE id = $1::UUID;`, [logId]);
@@ -84,6 +92,7 @@ export const runExamRemindersNow = async (referenceDate = null) => {
     checkedDate: today,
     pendingMatches: res.rows.length,
     sentCount,
+    skippedEmail,
     skippedDuplicate,
   };
 };
