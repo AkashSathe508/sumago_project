@@ -252,16 +252,23 @@ Added beside Module 3 without modifying Module 3 files or existing database tabl
 
 ### Setup & Migration
 1. Apply `backend/migrations/101_module4_tables.sql` (creates 13 UUID tables with RLS enabled and no public policies).
-2. Ensure private Supabase Storage bucket `module4-content` exists.
-3. Optional SMTP variables in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `ENABLE_EXAM_REMINDER_CRON`, `DISABLE_EXAM_EMAILS`).
+2. Apply `backend/migrations/102_module4_hardening.sql` (records `test_attempts.answers`, `uq_test_attempts_open`, and `uq_tests_daily_quiz_date` idempotently).
+3. Ensure private Supabase Storage bucket `module4-content` exists.
+4. Optional SMTP variables in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `ENABLE_EXAM_REMINDER_CRON`, `DISABLE_EXAM_EMAILS`).
 
 ### Endpoints (`/api/exams`)
-- **Public (Visitor):** `GET /`, `GET /categories`, `GET /dates?month=&year=`, `GET /closing-soon?days=7`, `GET /gk`, `GET /blogs`, `GET /blogs/:id`, `GET /:id`
-- **Student (`student`, `admin`):** `POST /:id/follow`, `DELETE /:id/follow`, `GET /notes`, `GET /notes/:id/download`, `GET /videos`, `GET /tests`, `GET /tests/:id`, `POST /tests/:id/submit`, `GET /results/:id`, `GET /quiz/today`, `GET /me/dashboard`, `GET /summary`
-- **Admin / Content Writer (`content_writer`, `admin` under `/api/exams/admin`):** `POST/PUT /exams`, `POST/PUT /dates`, `POST/PUT /notes` (PDF), `POST/PUT /videos`, `GET/POST/PUT /questions`, `POST /questions/upload` (Excel), `POST/PUT /tests`, `POST/PUT /gk`, `POST/PUT /blogs` (image)
+- **Public (Visitor):** `GET /`, `GET /categories`, `GET /dates?month=&year=` (supports past months), `GET /closing-soon?days=7`, `GET /gk`, `GET /blogs`, `GET /blogs/:id`, `GET /:id`
+- **Student (`student`, `admin`):** `POST /:id/follow`, `DELETE /:id/follow`, `GET /notes`, `GET /notes/:id/download`, `GET /videos`, `GET /tests`, `GET /tests/:id`, `PATCH /tests/:id/answers`, `POST /tests/:id/submit`, `GET /results/:id`, `GET /quiz/today`, `GET /me/dashboard`, `GET /summary`
+- **Admin / Content Writer (`content_writer`, `admin` under `/api/exams/admin`):** `GET/POST/GET :id/PUT/DELETE /exams`, `GET/POST/GET :id/PUT/DELETE /dates`, `GET/POST/GET :id/PUT/DELETE /notes` (PDF ≤ 10 MB), `GET/POST/GET :id/PUT/DELETE /videos`, `GET/POST/GET :id/PUT/DELETE /questions`, `POST /questions/upload` (`.xlsx` only, ≤ 1000 rows, EN + Marathi), `GET/POST/GET :id/PUT/DELETE /tests`, `GET/POST/GET :id/PUT/DELETE /gk`, `GET/POST/GET :id/PUT/DELETE /blogs` (image ≤ 5 MB)
 
-### Tests & Postman
-- Run tests: `cd backend && npm test` (`module4.unit.test.js`, `module4.api.test.js`)
+### Sample Data Scripts (dry-run by default)
+- Seed drafts: `node scripts/seedModule4Sample.js --apply`
+- Remove `[SAMPLE]` rows: `node scripts/removeModule4Sample.js --apply`
+
+### Tests, Docs & Postman
+- Unit tests: `cd backend && ENABLE_HELPDESK_CRON=false ENABLE_EXAM_REMINDER_CRON=false DISABLE_EXAM_EMAILS=true node --test tests/validation.test.js tests/phase*.unit.test.js tests/module4.unit.test.js`
+- API tests: `cd backend && ENABLE_HELPDESK_CRON=false ENABLE_EXAM_REMINDER_CRON=false DISABLE_EXAM_EMAILS=true node --test tests/module4.api.test.js`
 - Postman collection: `backend/postman/module4_exams.postman_collection.json`
+- API reference: `docs/module4_api.md`
 - Test cases doc: `docs/module4_test_cases.md`
 
