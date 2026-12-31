@@ -11,6 +11,21 @@ export const runExamRemindersNow = async (referenceDate = null, options = {}) =>
   const threeDaysAhead = addDaysToDateStr(today, 3);
   const sendEmail = options.sendEmail || sendExamReminderEmail;
 
+  const extraConditions = [];
+  const params = [today, oneDayAhead, threeDaysAhead];
+
+  if (Array.isArray(options.examDateIds) && options.examDateIds.length > 0) {
+    params.push(options.examDateIds);
+    extraConditions.push(`d.id = ANY($${params.length}::UUID[])`);
+  }
+  if (Array.isArray(options.userIds) && options.userIds.length > 0) {
+    params.push(options.userIds);
+    extraConditions.push(`p.id = ANY($${params.length}::UUID[])`);
+  }
+
+  const extraWhere =
+    extraConditions.length > 0 ? `AND ${extraConditions.join(" AND ")}` : "";
+
   const res = await pool.query(
     `SELECT
       d.id AS exam_date_id,
@@ -36,8 +51,9 @@ export const runExamRemindersNow = async (referenceDate = null, options = {}) =>
        AND d.date_type IN ('last_date', 'exam', 'admit_card')
        AND d.date IN ($2::DATE, $3::DATE)
        AND rl.id IS NULL
+       ${extraWhere}
      ORDER BY d.date ASC, e.name ASC;`,
-    [today, oneDayAhead, threeDaysAhead]
+    params
   );
 
   let sentCount = 0;
