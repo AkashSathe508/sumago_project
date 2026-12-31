@@ -39,3 +39,10 @@ export {
   useUpdateSubtaskMutation,
   useDeleteSubtaskMutation,
 } from './useTasksQueries';
+export {
+  useAttachmentsQuery,
+  useAttachmentSignedUrlQuery,
+  useUploadAttachmentMutation,
+  useAddLinkMutation,
+  useFetchDownloadUrlMutation,
+} from './useAttachmentsQueries';

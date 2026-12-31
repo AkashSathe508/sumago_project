@@ -3,13 +3,13 @@ import {
   apiGet,
   apiPatch,
   apiPost,
-  apiUpload,
 } from '../../../lib/apiClient';
 import { myWorkService } from './myWorkService';
 import { notificationsService } from './notificationsService';
 import { ticketsService } from './ticketsService';
 import { projectsService } from './projectsService';
 import { subtasksService, tasksService } from './tasksService';
+import { attachmentsService } from './attachmentsService';
 
 /**
  * Unified Module 3 Backend API Adapters (/api/helpdesk/*)
@@ -69,21 +69,21 @@ export const helpdeskApi = {
     apiPost(`/api/helpdesk/tasks/${taskId}/time-logs`, payload),
   getTaskTimeLogs: (taskId) => apiGet(`/api/helpdesk/tasks/${taskId}/time-logs`),
 
-  // Attachments & Links (Phase 4)
-  getTicketAttachments: (ticketId) =>
-    apiGet(`/api/helpdesk/tickets/${ticketId}/attachments`),
+  // Attachments & Links
+  getTicketAttachments: (ticketId, opts) =>
+    attachmentsService.listTicketAttachments(ticketId, opts),
   uploadTicketAttachment: (ticketId, formData) =>
-    apiUpload(`/api/helpdesk/tickets/${ticketId}/attachments`, formData),
+    attachmentsService.uploadTicketAttachment(ticketId, formData),
   addTicketLink: (ticketId, payload) =>
-    apiPost(`/api/helpdesk/tickets/${ticketId}/links`, payload),
-  getTaskAttachments: (taskId) =>
-    apiGet(`/api/helpdesk/tasks/${taskId}/attachments`),
+    attachmentsService.addTicketLink(ticketId, payload),
+  getTaskAttachments: (taskId, opts) =>
+    attachmentsService.listTaskAttachments(taskId, opts),
   uploadTaskAttachment: (taskId, formData) =>
-    apiUpload(`/api/helpdesk/tasks/${taskId}/attachments`, formData),
+    attachmentsService.uploadTaskAttachment(taskId, formData),
   addTaskLink: (taskId, payload) =>
-    apiPost(`/api/helpdesk/tasks/${taskId}/links`, payload),
-  getAttachmentDownloadUrl: (attachmentId) =>
-    apiGet(`/api/helpdesk/attachments/${attachmentId}/download`),
+    attachmentsService.addTaskLink(taskId, payload),
+  getAttachmentDownloadUrl: (attachmentId, opts) =>
+    attachmentsService.getAttachmentDownloadUrl(attachmentId, opts),
 
   // Kanban, Calendar, My Work, Notifications & Reports
   getProjectKanban: (projectId) =>

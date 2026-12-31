@@ -1,4 +1,8 @@
 import { SIMULATED_DEV_ADMIN_PROFILE } from '../../../lib/devAuthBypass';
+import {
+  validateAttachmentFile,
+  validateExternalLink,
+} from '../utils/attachmentValidation';
 
 const clone = (val) => JSON.parse(JSON.stringify(val));
 
@@ -322,7 +326,127 @@ const state = {
       created_at: new Date(Date.now() - 2 * 3600000).toISOString(),
     },
   ],
+  attachments: [
+    {
+      id: 'att-dev-1001',
+      ticket_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      task_id: null,
+      uploaded_by: EMPLOYEES[1].user_id,
+      uploaded_by_name: EMPLOYEES[1].full_name,
+      file_name: 'mobile-timeout-screenshot.png',
+      file_path: 'mock/mobile-timeout-screenshot.png',
+      file_type: 'image/png',
+      file_size: 42180,
+      attachment_type: 'file',
+      link_url: null,
+      created_at: new Date(Date.now() - 2 * 3600000).toISOString(),
+    },
+    {
+      id: 'att-dev-1002',
+      ticket_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      task_id: null,
+      uploaded_by: SIMULATED_DEV_ADMIN_PROFILE.id,
+      uploaded_by_name: SIMULATED_DEV_ADMIN_PROFILE.full_name,
+      file_name: 'Auth Service Runbook',
+      file_path: null,
+      file_type: 'text/uri-list',
+      file_size: null,
+      attachment_type: 'link',
+      link_url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Authentication',
+      created_at: new Date(Date.now() - 90 * 60000).toISOString(),
+    },
+    {
+      id: 'att-dev-1003',
+      ticket_id: null,
+      task_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      uploaded_by: SIMULATED_DEV_ADMIN_PROFILE.id,
+      uploaded_by_name: SIMULATED_DEV_ADMIN_PROFILE.full_name,
+      file_name: 'SLA-Verification-Checklist.pdf',
+      file_path: 'mock/sla-verification-checklist.pdf',
+      file_type: 'application/pdf',
+      file_size: 184320,
+      attachment_type: 'file',
+      link_url: null,
+      created_at: new Date(Date.now() - 4 * 3600000).toISOString(),
+    },
+    {
+      id: 'att-dev-1004',
+      ticket_id: null,
+      task_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      uploaded_by: EMPLOYEES[1].user_id,
+      uploaded_by_name: EMPLOYEES[1].full_name,
+      file_name: 'Design Tokens Specification',
+      file_path: null,
+      file_type: 'text/uri-list',
+      file_size: null,
+      attachment_type: 'link',
+      link_url: 'https://tailwindcss.com/docs',
+      created_at: new Date(Date.now() - 3 * 3600000).toISOString(),
+    },
+  ],
 };
+
+const SEED_PNG_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALElEQVQYV2N89+7dfwYkwMjIyIjMZ4Ky0RVgM+O/cePGjAwMDAx0VwF2BgAAN8kQ/8Q6N1QAAAAASUVORK5CYII=';
+const SEED_PDF_DATA_URL =
+  'data:application/pdf;base64,JVBERi0xLjQKMSAwIG9iago8PAovVHlwZSAvQ2F0YWxvZwo+PgplbmRvYmoKdHJhaWxlcgo8PAovUm9vdCAxIDAgUgo+PgolJUVPRgo=';
+
+const mockLocalUrlByAttachmentId = new Map([
+  ['att-dev-1001', SEED_PNG_DATA_URL],
+  ['att-dev-1003', SEED_PDF_DATA_URL],
+]);
+const mockObjectUrlsByAttachmentId = new Map();
+
+export function cleanupMockAttachmentObjectUrls() {
+  if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    for (const objectUrl of mockObjectUrlsByAttachmentId.values()) {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+  mockObjectUrlsByAttachmentId.clear();
+}
+
+function revokeMockAttachmentObjectUrl(attachmentId) {
+  const existing = mockObjectUrlsByAttachmentId.get(attachmentId);
+  if (
+    existing &&
+    typeof URL !== 'undefined' &&
+    typeof URL.revokeObjectURL === 'function'
+  ) {
+    URL.revokeObjectURL(existing);
+  }
+  mockObjectUrlsByAttachmentId.delete(attachmentId);
+}
+
+async function createMockLocalFileUrl(attachmentId, file) {
+  revokeMockAttachmentObjectUrl(attachmentId);
+
+  if (typeof FileReader !== 'undefined') {
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read file'));
+        reader.readAsDataURL(file);
+      });
+      if (dataUrl) {
+        mockLocalUrlByAttachmentId.set(attachmentId, dataUrl);
+        return dataUrl;
+      }
+    } catch {
+      // Fallback to Object URL if FileReader is unavailable or fails
+    }
+  }
+
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const objectUrl = URL.createObjectURL(file);
+    mockObjectUrlsByAttachmentId.set(attachmentId, objectUrl);
+    mockLocalUrlByAttachmentId.set(attachmentId, objectUrl);
+    return objectUrl;
+  }
+
+  return null;
+}
 
 function resolvePersonName(userId) {
   if (!userId) return null;
@@ -811,3 +935,151 @@ export const devMockNotificationsService = {
     return { data: { updated } };
   },
 };
+
+export const devMockAttachmentsService = {
+  async listTicketAttachments(ticketId) {
+    const exists = state.tickets.some((t) => t.id === ticketId);
+    if (!exists) throw new Error('Ticket not found');
+    const items = state.attachments
+      .filter((a) => a.ticket_id === ticketId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return { success: true, count: items.length, data: clone(items) };
+  },
+
+  async listTaskAttachments(taskId) {
+    const exists = state.tasks.some((t) => t.id === taskId && !t.is_deleted);
+    if (!exists) throw new Error('Task not found');
+    const items = state.attachments
+      .filter((a) => a.task_id === taskId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return { success: true, count: items.length, data: clone(items) };
+  },
+
+  async uploadTicketAttachment(ticketId, formData) {
+    const exists = state.tickets.some((t) => t.id === ticketId);
+    if (!exists) throw new Error('Ticket not found');
+    return uploadMockAttachment({ ticketId, formData });
+  },
+
+  async uploadTaskAttachment(taskId, formData) {
+    const exists = state.tasks.some((t) => t.id === taskId && !t.is_deleted);
+    if (!exists) throw new Error('Task not found');
+    return uploadMockAttachment({ taskId, formData });
+  },
+
+  async addTicketLink(ticketId, payload) {
+    const exists = state.tickets.some((t) => t.id === ticketId);
+    if (!exists) throw new Error('Ticket not found');
+    return addMockLink({ ticketId, payload });
+  },
+
+  async addTaskLink(taskId, payload) {
+    const exists = state.tasks.some((t) => t.id === taskId && !t.is_deleted);
+    if (!exists) throw new Error('Task not found');
+    return addMockLink({ taskId, payload });
+  },
+
+  async getAttachmentDownloadUrl(attachmentId) {
+    const attachment = state.attachments.find((a) => a.id === attachmentId);
+    if (!attachment) {
+      throw new Error('Attachment not found');
+    }
+    if (attachment.attachment_type === 'link' || !attachment.file_path) {
+      throw new Error('Web links do not have downloadable storage files');
+    }
+
+    const signedUrl = mockLocalUrlByAttachmentId.get(attachmentId);
+    if (!signedUrl) {
+      throw new Error('Simulated file content is unavailable');
+    }
+
+    return {
+      success: true,
+      message: 'Download URL generated successfully',
+      data: {
+        signedUrl,
+        expiresIn: 600,
+      },
+    };
+  },
+};
+
+async function uploadMockAttachment({ ticketId = null, taskId = null, formData }) {
+  if (!(formData instanceof FormData)) {
+    throw new Error('Multipart form data is required');
+  }
+  const file = formData.get('file');
+  if (!file) {
+    throw new Error('File is required');
+  }
+
+  const validation = validateAttachmentFile(file);
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  const id = nextUuid();
+  const safeName = file.name || 'attachment';
+  const dotIdx = safeName.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? safeName.slice(dotIdx).replace(/[^a-zA-Z0-9.]/g, '') : '';
+
+  const row = {
+    id,
+    ticket_id: ticketId,
+    task_id: taskId,
+    uploaded_by: SIMULATED_DEV_ADMIN_PROFILE.id,
+    uploaded_by_name: SIMULATED_DEV_ADMIN_PROFILE.full_name,
+    file_name: safeName,
+    file_path: `mock/${id}${ext}`,
+    file_type: file.type,
+    file_size: file.size,
+    attachment_type: 'file',
+    link_url: null,
+    created_at: new Date().toISOString(),
+  };
+
+  await createMockLocalFileUrl(id, file);
+  state.attachments.unshift(row);
+
+  return {
+    success: true,
+    message: 'Attachment uploaded successfully',
+    data: clone(row),
+  };
+}
+
+function addMockLink({ ticketId = null, taskId = null, payload }) {
+  const rawUrl = payload?.url ?? payload?.link_url;
+  const validation = validateExternalLink(rawUrl);
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  const title =
+    typeof payload?.title === 'string' && payload.title.trim()
+      ? payload.title.trim().slice(0, 255)
+      : validation.url.slice(0, 255);
+
+  const row = {
+    id: nextUuid(),
+    ticket_id: ticketId,
+    task_id: taskId,
+    uploaded_by: SIMULATED_DEV_ADMIN_PROFILE.id,
+    uploaded_by_name: SIMULATED_DEV_ADMIN_PROFILE.full_name,
+    file_name: title,
+    file_path: null,
+    file_type: 'text/uri-list',
+    file_size: null,
+    attachment_type: 'link',
+    link_url: validation.url,
+    created_at: new Date().toISOString(),
+  };
+
+  state.attachments.unshift(row);
+
+  return {
+    success: true,
+    message: 'Web link added successfully',
+    data: clone(row),
+  };
+}

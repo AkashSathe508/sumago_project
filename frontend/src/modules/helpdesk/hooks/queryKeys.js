@@ -22,6 +22,13 @@ export const helpdeskQueryKeys = {
     id,
     'history',
   ],
+  ticketAttachments: (userId, ticketId) => [
+    'helpdesk',
+    userId || 'anon',
+    'tickets',
+    ticketId,
+    'attachments',
+  ],
 
   projects: (userId) => ['helpdesk', userId || 'anon', 'projects'],
   project: (userId, id) => ['helpdesk', userId || 'anon', 'projects', id],
@@ -42,11 +49,25 @@ export const helpdeskQueryKeys = {
     id,
     'history',
   ],
+  taskAttachments: (userId, taskId) => [
+    'helpdesk',
+    userId || 'anon',
+    'tasks',
+    taskId,
+    'attachments',
+  ],
   subtasks: (userId, taskId) => [
     'helpdesk',
     userId || 'anon',
     'tasks',
     taskId,
     'subtasks',
+  ],
+  attachmentSignedUrl: (userId, attachmentId) => [
+    'helpdesk',
+    userId || 'anon',
+    'attachments',
+    attachmentId,
+    'download-url',
   ],
 };
