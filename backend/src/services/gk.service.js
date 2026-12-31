@@ -5,6 +5,7 @@ import {
   getTodayIST,
   parsePagination,
   resolveLang,
+  sanitizeHtml,
 } from "../utils/examValidation.js";
 import {
   findGkPostById,
@@ -72,7 +73,12 @@ export const createGkPostService = async (body) => {
     );
   }
   const title = assertNonEmptyString(data.title, "title");
-  const content = assertNonEmptyString(data.content, "content");
+  assertNonEmptyString(data.content, "content");
+  const content = sanitizeHtml(data.content);
+  if (!content) {
+    throw createHttpError(400, "content cannot be empty after sanitization");
+  }
+  const contentMr = data.content_mr ? sanitizeHtml(data.content_mr) : null;
 
   return insertGkPost({
     date,
@@ -80,7 +86,7 @@ export const createGkPostService = async (body) => {
     title,
     title_mr: data.title_mr ?? null,
     content,
-    content_mr: data.content_mr ?? null,
+    content_mr: contentMr,
   });
 };
 
@@ -108,7 +114,17 @@ export const updateGkPostService = async (gkId, body) => {
     }
   }
   if (data.title !== undefined) data.title = assertNonEmptyString(data.title, "title");
-  if (data.content !== undefined) data.content = assertNonEmptyString(data.content, "content");
+  if (data.content !== undefined) {
+    assertNonEmptyString(data.content, "content");
+    const clean = sanitizeHtml(data.content);
+    if (!clean) {
+      throw createHttpError(400, "content cannot be empty after sanitization");
+    }
+    data.content = clean;
+  }
+  if (data.content_mr !== undefined) {
+    data.content_mr = data.content_mr ? sanitizeHtml(data.content_mr) : null;
+  }
 
   return updateGkPostById(id, data);
 };

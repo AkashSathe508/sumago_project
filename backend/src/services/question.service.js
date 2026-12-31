@@ -1,4 +1,4 @@
-import xlsx from "xlsx";
+import ExcelJS from "exceljs";
 import { assertValidUUID, createHttpError, isValidUUID, validateAllowedFields } from "../utils/validation.js";
 import {
   DIFFICULTIES,
@@ -11,8 +11,23 @@ import {
   findQuestionById,
   findQuestionsAdmin,
   insertQuestion,
+  isQuestionUsedInTest,
   updateQuestionById,
 } from "../models/question.model.js";
+
+export const MAX_EXCEL_ROWS = 1000;
+
+const LOCKED_QUESTION_FIELDS = [
+  "option_a",
+  "option_b",
+  "option_c",
+  "option_d",
+  "option_a_mr",
+  "option_b_mr",
+  "option_c_mr",
+  "option_d_mr",
+  "correct_option",
+];
 
 const ALLOWED_QUESTION_FIELDS = [
   "exam_id",
@@ -133,8 +148,106 @@ export const updateQuestionService = async (questionId, body) => {
     data.difficulty = String(data.difficulty).trim().toLowerCase();
   }
 
+  const touchesLockedField = LOCKED_QUESTION_FIELDS.some(
+    (field) => data[field] !== undefined && data[field] !== existing[field]
+  );
+  if (touchesLockedField && (await isQuestionUsedInTest(id))) {
+    throw createHttpError(
+      409,
+      "Cannot edit options or correct answer of a question used in a test"
+    );
+  }
+
   return updateQuestionById(id, data);
 };
+
+const getCellString = (cellValue) => {
+  if (cellValue === null || cellValue === undefined) return "";
+  if (typeof cellValue === "object") {
+    if (Array.isArray(cellValue.richText)) {
+      return cellValue.richText.map((part) => part.text || "").join("");
+    }
+    if (cellValue.text !== undefined) return String(cellValue.text);
+    if (cellValue.result !== undefined) return String(cellValue.result);
+    return "";
+  }
+  return String(cellValue);
+};
+
+const toOptionalTrimmed = (val) => {
+  const s = getCellString(val).trim();
+  return s.length > 0 ? s : null;
+};
+
+export const parseQuestionsWorkbookBuffer = async (buffer) => {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const sheet = workbook.worksheets[0];
+  if (!sheet) {
+    throw createHttpError(400, "Excel workbook contains no sheets");
+  }
+
+  const headerRow = sheet.getRow(1);
+  const headers = [];
+  headerRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+    headers[colNumber] = getCellString(cell.value).trim().toLowerCase();
+  });
+
+  if (headers.filter(Boolean).length === 0) {
+    throw createHttpError(400, "Excel sheet is empty");
+  }
+
+  const rows = [];
+  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (rowNumber === 1) return;
+    const obj = {};
+    let hasValue = false;
+    for (let col = 1; col < headers.length; col += 1) {
+      const key = headers[col];
+      if (!key) continue;
+      const val = getCellString(row.getCell(col).value);
+      if (val.trim() !== "") hasValue = true;
+      obj[key] = val;
+    }
+    if (hasValue) {
+      rows.push({ rowNum: rowNumber, data: obj });
+    }
+  });
+
+  if (rows.length === 0) {
+    throw createHttpError(400, "Excel sheet is empty");
+  }
+
+  if (rows.length > MAX_EXCEL_ROWS) {
+    throw createHttpError(
+      400,
+      `Excel sheet exceeds the maximum limit of ${MAX_EXCEL_ROWS} rows`
+    );
+  }
+
+  return rows;
+};
+
+export const mapExcelRowToQuestion = (row, examId) => ({
+  exam_id: examId,
+  topic: toOptionalTrimmed(row.topic),
+  question: getCellString(row.question).trim(),
+  question_mr: toOptionalTrimmed(row.question_mr),
+  option_a: getCellString(row.option_a).trim(),
+  option_b: getCellString(row.option_b).trim(),
+  option_c: getCellString(row.option_c).trim(),
+  option_d: getCellString(row.option_d).trim(),
+  option_a_mr: toOptionalTrimmed(row.option_a_mr),
+  option_b_mr: toOptionalTrimmed(row.option_b_mr),
+  option_c_mr: toOptionalTrimmed(row.option_c_mr),
+  option_d_mr: toOptionalTrimmed(row.option_d_mr),
+  correct_option: getCellString(row.correct_option).trim().toUpperCase(),
+  explanation: toOptionalTrimmed(row.explanation),
+  explanation_mr: toOptionalTrimmed(row.explanation_mr),
+  difficulty: getCellString(row.difficulty).trim()
+    ? getCellString(row.difficulty).trim().toLowerCase()
+    : "medium",
+});
 
 export const uploadQuestionsExcelService = async (file, body = {}) => {
   if (!file) {
@@ -148,25 +261,15 @@ export const uploadQuestionsExcelService = async (file, body = {}) => {
     if (!exam) throw createHttpError(404, "Exam not found");
   }
 
-  const workbook = xlsx.read(file.buffer, { type: "buffer" });
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) {
-    throw createHttpError(400, "Excel workbook contains no sheets");
-  }
-
-  const rows = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: "" });
-  if (rows.length === 0) {
-    throw createHttpError(400, "Excel sheet is empty");
-  }
+  const parsedRows = await parseQuestionsWorkbookBuffer(file.buffer);
 
   const validRows = [];
   const failed = [];
   const examExistsCache = new Map();
   if (defaultExamId) examExistsCache.set(defaultExamId, true);
 
-  for (let i = 0; i < rows.length; i += 1) {
-    const rowNum = i + 2;
-    const row = rows[i];
+  for (let i = 0; i < parsedRows.length; i += 1) {
+    const { rowNum, data: row } = parsedRows[i];
 
     let rowExamId = defaultExamId;
     if (row.exam_id !== undefined && String(row.exam_id).trim() !== "") {
@@ -193,20 +296,7 @@ export const uploadQuestionsExcelService = async (file, body = {}) => {
       continue;
     }
 
-    validRows.push({
-      exam_id: rowExamId,
-      topic: row.topic ? String(row.topic).trim() : null,
-      question: String(row.question).trim(),
-      option_a: String(row.option_a).trim(),
-      option_b: String(row.option_b).trim(),
-      option_c: String(row.option_c).trim(),
-      option_d: String(row.option_d).trim(),
-      correct_option: String(row.correct_option).trim().toUpperCase(),
-      explanation: row.explanation ? String(row.explanation).trim() : null,
-      difficulty: row.difficulty
-        ? String(row.difficulty).trim().toLowerCase()
-        : "medium",
-    });
+    validRows.push(mapExcelRowToQuestion(row, rowExamId));
   }
 
   const inserted = validRows.length > 0 ? await bulkInsertQuestions(validRows) : [];

@@ -22,6 +22,7 @@ export const uploadBlogImage = multer({
   storage: memoryStorage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
+    req.uploadMaxSizeMb = 5;
     const allowed = ["image/jpeg", "image/png", "image/webp"];
     if (allowed.includes(file.mimetype)) {
       return cb(null, true);
@@ -30,15 +31,16 @@ export const uploadBlogImage = multer({
   },
 });
 
-// Excel upload for bulk questions (max 10 MB)
+// Excel upload for bulk questions (max 10 MB, .xlsx only)
 export const uploadQuestionsExcel = multer({
   storage: memoryStorage,
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
+    req.uploadMaxSizeMb = 10;
     const ext = path.extname(file.originalname || "").toLowerCase();
-    if (ext === ".xlsx" || ext === ".xls") {
+    if (ext === ".xlsx") {
       return cb(null, true);
     }
-    return cb(createHttpError(400, "Only .xlsx or .xls Excel files are allowed"));
+    return cb(createHttpError(400, "Only .xlsx Excel files are allowed"));
   },
 });

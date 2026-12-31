@@ -86,31 +86,49 @@ export const insertQuestion = async (data) => {
   return res.rows[0];
 };
 
+export const isQuestionUsedInTest = async (questionId) => {
+  const res = await pool.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM public.test_questions WHERE question_id = $1::UUID
+     ) AS used;`,
+    [questionId]
+  );
+  return Boolean(res.rows[0]?.used);
+};
+
 export const bulkInsertQuestions = async (rows) => {
   if (!rows || rows.length === 0) return [];
 
   const values = [];
   const placeholders = rows.map((row, idx) => {
-    const base = idx * 10;
+    const base = idx * 16;
     values.push(
       row.exam_id ?? null,
       row.topic ?? null,
       row.question,
+      row.question_mr ?? null,
       row.option_a,
       row.option_b,
       row.option_c,
       row.option_d,
+      row.option_a_mr ?? null,
+      row.option_b_mr ?? null,
+      row.option_c_mr ?? null,
+      row.option_d_mr ?? null,
       row.correct_option,
       row.explanation ?? null,
+      row.explanation_mr ?? null,
       row.difficulty ?? "medium"
     );
-    return `($${base + 1}::UUID, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10})`;
+    return `($${base + 1}::UUID, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15}, $${base + 16})`;
   });
 
   const res = await pool.query(
     `INSERT INTO public.questions (
-      exam_id, topic, question, option_a, option_b, option_c, option_d,
-      correct_option, explanation, difficulty
+      exam_id, topic, question, question_mr,
+      option_a, option_b, option_c, option_d,
+      option_a_mr, option_b_mr, option_c_mr, option_d_mr,
+      correct_option, explanation, explanation_mr, difficulty
     )
     VALUES ${placeholders.join(", ")}
     RETURNING id;`,

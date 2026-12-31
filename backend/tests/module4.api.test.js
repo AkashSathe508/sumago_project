@@ -4,12 +4,14 @@ process.env.ENABLE_EXAM_REMINDER_CRON = "false";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
-import xlsx from "xlsx";
+import ExcelJS from "exceljs";
 import app from "../src/app.js";
 import pool from "../src/config/db.js";
 import supabase from "../src/config/supabase.js";
 import { MODULE4_BUCKET } from "../src/services/examContent.service.js";
+import { createAttempt } from "../src/models/examTest.model.js";
 import { runExamRemindersNow } from "../src/services/examReminder.service.js";
+import { setExamEmailSender } from "../src/utils/examMailer.js";
 import { addDaysToDateStr, getTodayIST } from "../src/utils/examValidation.js";
 
 let server;
@@ -96,41 +98,65 @@ before(async () => {
 });
 
 after(async () => {
+  const runCleanupStep = async (label, fn) => {
+    try {
+      await fn();
+    } catch (err) {
+      console.error(`[m4test cleanup] ${label} failed:`, err.message);
+    }
+  };
+
   try {
     if (uploadedStoragePaths.length > 0) {
-      await supabase.storage.from(MODULE4_BUCKET).remove(uploadedStoragePaths);
+      await runCleanupStep("storage.remove", () =>
+        supabase.storage.from(MODULE4_BUCKET).remove(uploadedStoragePaths)
+      );
     }
     if (createdTestIds.length > 0) {
-      await pool.query(`DELETE FROM public.tests WHERE id = ANY($1::UUID[]);`, [
-        createdTestIds,
-      ]);
+      await runCleanupStep("delete tests", () =>
+        pool.query(`DELETE FROM public.tests WHERE id = ANY($1::UUID[]);`, [
+          createdTestIds,
+        ])
+      );
     }
     if (createdQuestionIds.length > 0) {
-      await pool.query(`DELETE FROM public.questions WHERE id = ANY($1::UUID[]);`, [
-        createdQuestionIds,
-      ]);
+      await runCleanupStep("delete questions", () =>
+        pool.query(`DELETE FROM public.questions WHERE id = ANY($1::UUID[]);`, [
+          createdQuestionIds,
+        ])
+      );
     }
     if (createdExamIds.length > 0) {
-      await pool.query(`DELETE FROM public.exams WHERE id = ANY($1::UUID[]);`, [
-        createdExamIds,
-      ]);
+      await runCleanupStep("delete exams", () =>
+        pool.query(`DELETE FROM public.exams WHERE id = ANY($1::UUID[]);`, [
+          createdExamIds,
+        ])
+      );
     }
     if (createdGkIds.length > 0) {
-      await pool.query(`DELETE FROM public.gk_posts WHERE id = ANY($1::UUID[]);`, [
-        createdGkIds,
-      ]);
+      await runCleanupStep("delete gk_posts", () =>
+        pool.query(`DELETE FROM public.gk_posts WHERE id = ANY($1::UUID[]);`, [
+          createdGkIds,
+        ])
+      );
     }
     if (createdBlogIds.length > 0) {
-      await pool.query(`DELETE FROM public.blogs WHERE id = ANY($1::UUID[]);`, [
-        createdBlogIds,
-      ]);
+      await runCleanupStep("delete blogs", () =>
+        pool.query(`DELETE FROM public.blogs WHERE id = ANY($1::UUID[]);`, [
+          createdBlogIds,
+        ])
+      );
     }
     if (createdUserIds.length > 0) {
-      await pool.query(`DELETE FROM public.profiles WHERE id = ANY($1::UUID[]);`, [
-        createdUserIds,
-      ]);
+      await runCleanupStep("delete profiles", () =>
+        pool.query(`DELETE FROM public.profiles WHERE id = ANY($1::UUID[]);`, [
+          createdUserIds,
+        ])
+      );
       for (const uid of createdUserIds) {
-        await supabase.auth.admin.deleteUser(uid);
+        await runCleanupStep(`delete auth user ${uid}`, () =>
+          supabase.auth.admin.deleteUser(uid)
+        );
       }
     }
   } finally {
@@ -289,11 +315,48 @@ test("M4-03, M4-04, M4-05, M4-17: Dates, closing-soon, follow/unfollow, dashboar
   assert.equal(sumRes.status, 200);
   assert.equal(sumRes.json.data.followed_exams, 1);
 
-  // Reminder job sends once and deduplicates via reminder_log
-  const rem1 = await runExamRemindersNow(today);
-  assert.ok(rem1.sentCount >= 2);
-  const rem2 = await runExamRemindersNow(today);
-  assert.equal(rem2.sentCount, 0);
+  const reminderScope = {
+    examDateIds: [d1.json.data.id, d2.json.data.id],
+    userIds: [users.student.id],
+  };
+
+  // Skipped emails must release reminder_log claims and NOT count as sent
+  const remSkipped = await runExamRemindersNow(today, reminderScope);
+  assert.equal(remSkipped.sentCount, 0);
+  assert.equal(remSkipped.skippedEmail, 2);
+
+  // Reminder job sends once and deduplicates via reminder_log (scoped to test rows only)
+  const sentEmails = [];
+  setExamEmailSender(async (to, subject) => {
+    sentEmails.push({ to, subject });
+    return { messageId: `mock-${sentEmails.length}` };
+  });
+  try {
+    const rem1 = await runExamRemindersNow(today, reminderScope);
+    assert.equal(rem1.sentCount, 2);
+    const rem2 = await runExamRemindersNow(today, reminderScope);
+    assert.equal(rem2.sentCount, 0);
+
+    // Item 4: rescheduling exam_dates.date clears its reminder_log rows
+    const rescheduledDate = addDaysToDateStr(today, 3);
+    const rescheduleRes = await api(`/api/exams/admin/dates/${d2.json.data.id}`, {
+      method: "PUT",
+      token: tokens.writer,
+      body: { date: rescheduledDate },
+    });
+    assert.equal(rescheduleRes.status, 200);
+
+    const logAfterReschedule = await pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM public.reminder_log WHERE exam_date_id = $1::UUID;`,
+      [d2.json.data.id]
+    );
+    assert.equal(logAfterReschedule.rows[0].cnt, 0);
+
+    const remAfterReschedule = await runExamRemindersNow(today, reminderScope);
+    assert.equal(remAfterReschedule.sentCount, 1);
+  } finally {
+    setExamEmailSender(null);
+  }
 
   // Unfollow
   const unfollowRes = await api(`/api/exams/${examId}/follow`, {
@@ -477,33 +540,54 @@ test("M4-08..13, M4-15: Questions, Excel upload, Tests, Server timer/expiry, Sco
     createdQuestionIds.push(qRes.json.data.id);
   }
 
-  // M4-09 Excel upload: 1 valid row + 1 invalid duplicate-option row
-  const wb = xlsx.utils.book_new();
-  const ws = xlsx.utils.json_to_sheet([
-    {
-      question: "m4test_Excel_Valid?",
-      option_a: "Alpha",
-      option_b: "Beta",
-      option_c: "Gamma",
-      option_d: "Delta",
-      correct_option: "B",
-      explanation: "Excel explanation",
-      topic: "m4test_Topic",
-      difficulty: "medium",
-    },
-    {
-      question: "m4test_Excel_Invalid?",
-      option_a: "Dup",
-      option_b: "dup",
-      option_c: "Gamma",
-      option_d: "Delta",
-      correct_option: "A",
-      topic: "m4test_Topic",
-      difficulty: "easy",
-    },
-  ]);
-  xlsx.utils.book_append_sheet(wb, ws, "Questions");
-  const excelBuf = xlsx.write(wb, { type: "buffer", bookType: "xlsx" });
+  // M4-09 Excel upload: 1 valid row (with Marathi) + 1 invalid duplicate-option row
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Questions");
+  sheet.columns = [
+    { header: "question", key: "question" },
+    { header: "question_mr", key: "question_mr" },
+    { header: "option_a", key: "option_a" },
+    { header: "option_b", key: "option_b" },
+    { header: "option_c", key: "option_c" },
+    { header: "option_d", key: "option_d" },
+    { header: "option_a_mr", key: "option_a_mr" },
+    { header: "option_b_mr", key: "option_b_mr" },
+    { header: "option_c_mr", key: "option_c_mr" },
+    { header: "option_d_mr", key: "option_d_mr" },
+    { header: "correct_option", key: "correct_option" },
+    { header: "explanation", key: "explanation" },
+    { header: "explanation_mr", key: "explanation_mr" },
+    { header: "topic", key: "topic" },
+    { header: "difficulty", key: "difficulty" },
+  ];
+  sheet.addRow({
+    question: "m4test_Excel_Valid?",
+    question_mr: "m4test_मराठी प्रश्न?",
+    option_a: "Alpha",
+    option_b: "Beta",
+    option_c: "Gamma",
+    option_d: "Delta",
+    option_a_mr: "अल्फा",
+    option_b_mr: "बीटा",
+    option_c_mr: "गॅमा",
+    option_d_mr: "डेल्टा",
+    correct_option: "B",
+    explanation: "Excel explanation",
+    explanation_mr: "मराठी स्पष्टीकरण",
+    topic: "m4test_Topic",
+    difficulty: "medium",
+  });
+  sheet.addRow({
+    question: "m4test_Excel_Invalid?",
+    option_a: "Dup",
+    option_b: "dup",
+    option_c: "Gamma",
+    option_d: "Delta",
+    correct_option: "A",
+    topic: "m4test_Topic",
+    difficulty: "easy",
+  });
+  const excelBuf = Buffer.from(await workbook.xlsx.writeBuffer());
 
   const excelForm = new FormData();
   excelForm.append("exam_id", examId);
@@ -525,9 +609,12 @@ test("M4-08..13, M4-15: Questions, Excel upload, Tests, Server timer/expiry, Sco
   assert.equal(excelRes.json.data.failed.length, 1);
 
   const uploadedQ = await pool.query(
-    `SELECT id FROM public.questions WHERE question = 'm4test_Excel_Valid?';`
+    `SELECT id FROM public.questions WHERE exam_id = $1::UUID AND question = 'm4test_Excel_Valid?';`,
+    [examId]
   );
-  if (uploadedQ.rows[0]) createdQuestionIds.push(uploadedQ.rows[0].id);
+  for (const row of uploadedQ.rows) {
+    createdQuestionIds.push(row.id);
+  }
 
   // Create mock test with sections & negative marking (0.25)
   const mockRes = await api("/api/exams/admin/tests", {
@@ -602,6 +689,47 @@ test("M4-08..13, M4-15: Questions, Excel upload, Tests, Server timer/expiry, Sco
   });
   assert.equal(otherResult.status, 403);
 
+  // Item 7: Editing questions of a test with results returns 409
+  const lockTestQ = await api(`/api/exams/admin/tests/${mockTestId}`, {
+    method: "PUT",
+    token: tokens.writer,
+    body: { question_ids: createdQuestionIds.slice(0, 2) },
+  });
+  assert.equal(lockTestQ.status, 409);
+
+  // Item 7: Editing options or correct_option of a question used in a test returns 409
+  const lockQAnswer = await api(`/api/exams/admin/questions/${createdQuestionIds[0]}`, {
+    method: "PUT",
+    token: tokens.writer,
+    body: { correct_option: "B" },
+  });
+  assert.equal(lockQAnswer.status, 409);
+
+  const lockQOption = await api(`/api/exams/admin/questions/${createdQuestionIds[0]}`, {
+    method: "PUT",
+    token: tokens.writer,
+    body: { option_a: "ChangedOption" },
+  });
+  assert.equal(lockQOption.status, 409);
+
+  // Non-locked field (explanation) remains editable
+  const editExplanation = await api(`/api/exams/admin/questions/${createdQuestionIds[0]}`, {
+    method: "PUT",
+    token: tokens.writer,
+    body: { explanation: "Updated explanation text" },
+  });
+  assert.equal(editExplanation.status, 200);
+
+  // Item 8: Duplicate open attempt handled cleanly via uq_test_attempts_open
+  const open1 = await createAttempt(mockTestId, users.student.id, 10);
+  const open2 = await createAttempt(mockTestId, users.student.id, 10);
+  assert.equal(open2.id, open1.id);
+  const openCountRes = await pool.query(
+    `SELECT COUNT(*)::int AS cnt FROM public.test_attempts WHERE test_id = $1::UUID AND user_id = $2::UUID AND submitted_at IS NULL;`,
+    [mockTestId, users.student.id]
+  );
+  assert.equal(openCountRes.rows[0].cnt, 1);
+
   // Timer expiry & auto-finalisation
   const startExpired = await api(`/api/exams/tests/${mockTestId}`, {
     token: tokens.student,
@@ -627,36 +755,72 @@ test("M4-08..13, M4-15: Questions, Excel upload, Tests, Server timer/expiry, Sco
   );
   assert.ok(checkFinalized.rows[0].submitted_at);
 
-  // M4-15 Daily Quiz: one attempt per day
+  // M4-15 Daily Quiz: one attempt per day (check for existing quiz_date to avoid clashing)
   const today = getTodayIST();
-  const dailyRes = await api("/api/exams/admin/tests", {
-    method: "POST",
-    token: tokens.writer,
-    body: {
-      exam_id: examId,
-      title: "m4test_Daily_Quiz",
-      type: "daily",
-      minutes: 5,
-      quiz_date: today,
-      question_ids: createdQuestionIds.slice(0, 2),
-    },
-  });
-  assert.equal(dailyRes.status, 201);
-  createdTestIds.push(dailyRes.json.data.id);
+  const existingTodayDaily = await pool.query(
+    `SELECT id FROM public.tests WHERE type = 'daily' AND quiz_date = $1::DATE LIMIT 1;`,
+    [today]
+  );
+  if (existingTodayDaily.rowCount === 0) {
+    const dailyRes = await api("/api/exams/admin/tests", {
+      method: "POST",
+      token: tokens.writer,
+      body: {
+        exam_id: examId,
+        title: "m4test_Daily_Quiz",
+        type: "daily",
+        minutes: 5,
+        quiz_date: today,
+        question_ids: createdQuestionIds.slice(0, 2),
+      },
+    });
+    assert.equal(dailyRes.status, 201);
+    createdTestIds.push(dailyRes.json.data.id);
 
-  const startDaily = await api("/api/exams/quiz/today", { token: tokens.student });
-  assert.equal(startDaily.status, 200);
+    // Item 8: Duplicate daily quiz for same quiz_date returns 409 (no 500)
+    const dupDailyRes = await api("/api/exams/admin/tests", {
+      method: "POST",
+      token: tokens.writer,
+      body: {
+        exam_id: examId,
+        title: "m4test_Daily_Quiz_Dup",
+        type: "daily",
+        minutes: 5,
+        quiz_date: today,
+        question_ids: createdQuestionIds.slice(0, 2),
+      },
+    });
+    assert.equal(dupDailyRes.status, 409);
 
-  const submitDaily = await api(`/api/exams/tests/${dailyRes.json.data.id}/submit`, {
-    method: "POST",
-    token: tokens.student,
-    body: {
-      attempt_id: startDaily.json.data.attempt_id,
-      answers: { [createdQuestionIds[0]]: "A" },
-    },
-  });
-  assert.equal(submitDaily.status, 201);
+    const startDaily = await api("/api/exams/quiz/today", { token: tokens.student });
+    assert.equal(startDaily.status, 200);
 
-  const retryDaily = await api("/api/exams/quiz/today", { token: tokens.student });
-  assert.equal(retryDaily.status, 400);
+    const submitDaily = await api(`/api/exams/tests/${dailyRes.json.data.id}/submit`, {
+      method: "POST",
+      token: tokens.student,
+      body: {
+        attempt_id: startDaily.json.data.attempt_id,
+        answers: { [createdQuestionIds[0]]: "A" },
+      },
+    });
+    assert.equal(submitDaily.status, 201);
+
+    const retryDaily = await api("/api/exams/quiz/today", { token: tokens.student });
+    assert.equal(retryDaily.status, 400);
+  } else {
+    // Still test item 8 duplicate daily quiz 409 against the existing date without touching it
+    const dupDailyRes = await api("/api/exams/admin/tests", {
+      method: "POST",
+      token: tokens.writer,
+      body: {
+        exam_id: examId,
+        title: "m4test_Daily_Quiz_Dup",
+        type: "daily",
+        minutes: 5,
+        quiz_date: today,
+        question_ids: createdQuestionIds.slice(0, 2),
+      },
+    });
+    assert.equal(dupDailyRes.status, 409);
+  }
 });
