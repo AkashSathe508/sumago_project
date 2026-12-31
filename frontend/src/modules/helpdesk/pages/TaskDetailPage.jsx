@@ -5,7 +5,6 @@ import {
   Clock,
   Lock,
   MessageSquare,
-  Paperclip,
   Pencil,
   Trash2,
   UserPlus,
@@ -23,6 +22,7 @@ import { useAuth } from '../../../context/useAuth';
 import { useToast } from '../../../context/useToast';
 import { isModule3ManagerRole } from '../../../lib/rbac';
 import { ActivityTimeline } from '../components/ActivityTimeline';
+import { AttachmentsSection } from '../components/AttachmentsSection';
 import { DeadlineIndicator } from '../components/DeadlineIndicator';
 import { SubtasksSection } from '../components/SubtasksSection';
 import { TaskFormModal } from '../components/TaskFormModal';
@@ -43,6 +43,7 @@ import {
   canAccessTask,
   canCompleteParentTask,
   canManageTask,
+  canViewTask,
 } from '../utils/helpdeskPermissions';
 
 const ALL_STATUS_OPTIONS = [
@@ -113,6 +114,17 @@ export function TaskDetailPage() {
     error: subtasksError,
     refetch: refetchSubtasks,
   } = useSubtasksQuery(id, { enabled: Boolean(task) });
+
+  const hasAssignedSubtask = useMemo(
+    () => subtasks.some((s) => s.assigned_to === profile?.id),
+    [subtasks, profile]
+  );
+
+  const canViewAttachments = canViewTask(profile, task, {
+    project,
+    isMember,
+    hasAssignedSubtask,
+  });
 
   // Subtask-only assignees receive 403 from GET /tasks/:id/history; avoid unnecessary failing requests
   const {
@@ -506,6 +518,14 @@ export function TaskDetailPage() {
         projectMembers={projectMembers}
       />
 
+      {/* Attachments & Web Links */}
+      <AttachmentsSection
+        entityType="task"
+        entityId={task.id}
+        canView={canViewAttachments}
+        canContribute={canAccess}
+      />
+
       {/* Status & Activity History */}
       <section className="rounded-xl border border-[#E2E5E9] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
         <h2 className="text-sm font-semibold text-[#17212B]">
@@ -533,7 +553,7 @@ export function TaskDetailPage() {
       </section>
 
       {/* Phase 4 Integration Placeholders */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-4">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#17212B]">
             <MessageSquare className="h-4 w-4 text-[#599BC9]" />
@@ -541,16 +561,6 @@ export function TaskDetailPage() {
           </div>
           <p className="mt-1.5 text-xs text-[#64748B]">
             Discussion threads and team @mentions for this task will be enabled in Phase 4.
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#17212B]">
-            <Paperclip className="h-4 w-4 text-[#9872B4]" />
-            <span>Attachments & Web Links</span>
-          </div>
-          <p className="mt-1.5 text-xs text-[#64748B]">
-            Supporting deliverables, documents, and reference links will be connected in Phase 4.
           </p>
         </div>
 

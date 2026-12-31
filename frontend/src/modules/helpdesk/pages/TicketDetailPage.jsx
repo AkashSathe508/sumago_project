@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   MessageSquare,
-  Paperclip,
   UserCheck,
 } from 'lucide-react';
 import { Button } from '../../../common/Button';
@@ -16,6 +15,7 @@ import { UserAvatar } from '../../../common/UserAvatar';
 import { useAuth } from '../../../context/useAuth';
 import { useToast } from '../../../context/useToast';
 import { ActivityTimeline } from '../components/ActivityTimeline';
+import { AttachmentsSection } from '../components/AttachmentsSection';
 import { SLAIndicator } from '../components/SLAIndicator';
 import {
   useAssignTicketMutation,
@@ -28,6 +28,7 @@ import {
 } from '../hooks/useHelpdeskQueries';
 import { formatDateTime } from '../utils/dateAndSla';
 import {
+  canAccessTicket,
   canAssignTicket,
   canUpdateTicketPriority,
   getTicketTransitionPermissions,
@@ -150,6 +151,7 @@ export function TicketDetailPage() {
 
   const allowAssign = canAssignTicket(profile, ticket, project);
   const allowPriority = canUpdateTicketPriority(profile, ticket, project);
+  const allowAttachments = canAccessTicket(profile, ticket, project);
   const effectivePriority = selectedPriority || ticket.priority;
 
   const handleAssignSubmit = async (event) => {
@@ -270,7 +272,7 @@ export function TicketDetailPage() {
             </div>
 
             {/* Phase 4 Prep Sections */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-2">
+            <div className="pt-2">
               <div className="rounded-[10px] border border-dashed border-[#D5DCE4] bg-[#F8F9FB] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#17212B]">
@@ -284,21 +286,6 @@ export function TicketDetailPage() {
                 <p className="mt-1.5 text-[11px] text-[#64748B]">
                   Ticket comments and accessible <code>@Full Name</code> mention
                   notifications will be wired in Phase 4.
-                </p>
-              </div>
-
-              <div className="rounded-[10px] border border-dashed border-[#D5DCE4] bg-[#F8F9FB] p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#17212B]">
-                    <Paperclip className="h-4 w-4 text-[#9872B4]" />
-                    <span>Attachments &amp; Links</span>
-                  </div>
-                  <span className="rounded-full bg-[#E6EAF0] px-2 py-0.5 text-[10px] font-semibold text-[#475569]">
-                    Phase 4
-                  </span>
-                </div>
-                <p className="mt-1.5 text-[11px] text-[#64748B]">
-                  Signed file uploads and web links will be wired in Phase 4.
                 </p>
               </div>
             </div>
@@ -365,6 +352,14 @@ export function TicketDetailPage() {
           </dl>
         </div>
       </section>
+
+      {/* Attachments & Web Links */}
+      <AttachmentsSection
+        entityType="ticket"
+        entityId={ticket.id}
+        canView={allowAttachments}
+        canContribute={allowAttachments}
+      />
 
       {/* Role-Gated Management Controls + Audit History */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">

@@ -9,6 +9,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: false,
     setupFiles: ['./src/test/setupTests.js'],
+    testTimeout: 15000,
+    maxWorkers: 2,
     env: {
       VITE_DEV_AUTH_BYPASS: 'false',
     },

@@ -78,6 +78,15 @@ vi.mock('../modules/helpdesk/services/projectsService', () => ({
   },
 }));
 
+vi.mock('../modules/helpdesk/services/attachmentsService', () => ({
+  attachmentsService: {
+    listTaskAttachments: vi.fn().mockResolvedValue({ data: [] }),
+    uploadTaskAttachment: vi.fn(),
+    addTaskLink: vi.fn(),
+    getAttachmentDownloadUrl: vi.fn(),
+  },
+}));
+
 import { AuthProvider } from '../context/AuthContext';
 import { ToastProvider } from '../context/ToastContext';
 import { TasksListPage } from '../modules/helpdesk/pages/TasksListPage';
