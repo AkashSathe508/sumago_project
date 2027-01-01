@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -63,6 +64,7 @@ fun Screen07WorkLogEntry(
             .fillMaxSize()
             .background(c.background)
             .safeTopInset()
+            .imePadding()
     ) {
         Row(
             modifier = Modifier
@@ -232,14 +234,15 @@ fun Screen07WorkLogEntry(
         }
 
         Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            val canSubmit = body.isNotBlank()
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onSubmit),
+                    .clickable(enabled = canSubmit, onClick = onSubmit),
                 shape = RoundedCornerShape(16.dp),
-                color = c.accent
+                color = if (canSubmit) c.accent else c.surfaceVariant
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -248,7 +251,10 @@ fun Screen07WorkLogEntry(
                 ) {
                     Text(
                         text = "Submit for review",
-                        style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.onAccent)
+                        style = t.rowTitle.copy(
+                            fontWeight = FontWeight(700),
+                            color = if (canSubmit) c.onAccent else c.textFaint
+                        )
                     )
                 }
             }

@@ -29,6 +29,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawBehind
+import com.sumago.fieldwork.ui.components.staggerIn
 import com.sumago.fieldwork.data.PlanRow
 import com.sumago.fieldwork.ui.components.AppIcons
 import com.sumago.fieldwork.ui.components.CardDivider
@@ -63,9 +69,12 @@ import com.sumago.fieldwork.ui.theme.FieldWorkTheme
  */
 @Composable
 fun Screen02HomeToday(
+    teamScope: Boolean = false,
     planItems: List<PlanRow>,
     hasUnreadNotifications: Boolean,
     onCheckInClick: () -> Unit,
+    locationAvailable: Boolean = true,
+    onLocationUnavailable: () -> Unit = {},
     onCheckOutClick: () -> Unit,
     onBellClick: () -> Unit,
     onAvatarClick: () -> Unit,
@@ -98,8 +107,19 @@ fun Screen02HomeToday(
     val sp = FieldWorkTheme.spacing
     val t = FieldWorkTheme.type
     val showSkeleton = rememberDelayedLoading(isLoading && planItems.isEmpty())
+    // True once the first load has had its one stagger pass; refreshes and returns never replay it.
+    var firstLoadDone by remember { mutableStateOf(false) }
+    LaunchedEffect(planItems.isNotEmpty()) {
+        if (planItems.isNotEmpty()) {
+            kotlinx.coroutines.delay(420)
+            firstLoadDone = true
+        }
+    }
 
     val isCheckedIn = checkInTime != null && checkOutTime == null
+    // One check-in and one check-out per day: once both exist the day is finished, so the
+    // control stops offering a check-in that the server will refuse.
+    val dayComplete = checkInTime != null && checkOutTime != null
     val leaveValue = when {
         casualLeaveLeft != null && casualLeaveTotal != null -> "$casualLeaveLeft/$casualLeaveTotal"
         casualLeaveLeft != null -> casualLeaveLeft.toString()
@@ -129,7 +149,7 @@ fun Screen02HomeToday(
                 title = "Location permission off",
                 body = "Enable location access to check in.",
                 actionLabel = "Grant access",
-                onActionClick = onCheckInClick,
+                onActionClick = { if (locationAvailable) onCheckInClick() else onLocationUnavailable() },
                 modifier = Modifier
                     .padding(horizontal = sp.screenHorizontal)
                     .padding(bottom = sp.sibling)
@@ -186,7 +206,12 @@ fun Screen02HomeToday(
                             .clickable(
                                 interactionSource = checkInInteraction,
                                 indication = null,
-                                onClick = if (isCheckedIn) onCheckOutClick else onCheckInClick
+                                onClick = when {
+                                    dayComplete -> ({})
+                                    isCheckedIn -> onCheckOutClick
+                                    !locationAvailable -> onLocationUnavailable
+                                    else -> onCheckInClick
+                                }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -222,13 +247,13 @@ fun Screen02HomeToday(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
                                     imageVector = if (isCheckedIn) AppIcons.Clock else AppIcons.Camera,
-                                    contentDescription = if (isCheckedIn) "Check out" else "Check in",
+                                    contentDescription = if (dayComplete) "Day complete" else if (isCheckedIn) "Check out" else "Check in",
                                     tint = c.onPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = if (isCheckedIn) "Check out" else "Check in",
+                                    text = if (dayComplete) "Done" else if (isCheckedIn) "Check out" else "Check in",
                                     style = t.chip.copy(color = c.onPrimary)
                                 )
                             }
@@ -329,20 +354,20 @@ fun Screen02HomeToday(
                 HomeStatTile(
                     label = "HOURS",
                     value = hoursLabel ?: "0h 00m",
-                    caption = "today",
+                    caption = if (teamScope) "team today" else "today",
                     captionSize = captionSize,
                     bg = c.tileSky,
                     fg = c.onTileSky,
                     glyph = "bars",
                     bars = hoursBars,
                     ring = null,
-                    onClick = onCheckOutClick,
+                    onClick = onAttendanceClick,
                     modifier = Modifier.weight(1f)
                 )
                 HomeStatTile(
                     label = "WEEK",
                     value = weekHoursLabel ?: "0h 00m",
-                    caption = weekDaysLabel ?: "",
+                    caption = (weekDaysLabel ?: "") + if (teamScope) " team" else "",
                     captionSize = captionSize,
                     bg = c.tileLilac,
                     fg = c.onTileLilac,
@@ -355,7 +380,7 @@ fun Screen02HomeToday(
                 HomeStatTile(
                     label = "PRESENT",
                     value = presentPercentLabel ?: "-",
-                    caption = "this month",
+                    caption = if (teamScope) "team, this month" else "this month",
                     captionSize = captionSize,
                     bg = c.tileMint,
                     fg = c.onTileMint,
@@ -391,6 +416,10 @@ fun Screen02HomeToday(
                 modifier = Modifier.padding(horizontal = sp.screenHorizontal)
             )
         } else {
+            // Item 2: rows stagger once, on the first load only. Item 15: the next item is the
+            // salient one - a 2dp accent bar on its leading edge and a 4 percent tint.
+            val nextId = planItems.firstOrNull { it.status != "Done" && it.status != "Cancelled" }?.id
+            val accentColor = c.accent
             GroupedCard(modifier = Modifier.padding(horizontal = sp.screenHorizontal)) {
                 planItems.forEachIndexed { idx, item ->
                     val (icon, tone) = when (item.status) {
@@ -398,9 +427,23 @@ fun Screen02HomeToday(
                         "In progress" -> AppIcons.NavigationArrow to ChipTone.Sky
                         else -> AppIcons.Flag to ChipTone.Neutral
                     }
+                    val isNext = item.id == nextId
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .staggerIn(idx, animate = !firstLoadDone)
+                            .then(
+                                if (isNext) Modifier.background(c.accent.copy(alpha = 0.04f))
+                                else Modifier
+                            )
+                            .drawBehind {
+                                if (isNext) {
+                                    drawRect(
+                                        color = accentColor,
+                                        size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)
+                                    )
+                                }
+                            }
                             .sizeIn(minHeight = 56.dp)
                             .clickable(onClick = onPlanItemClick)
                             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -411,7 +454,11 @@ fun Screen02HomeToday(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = item.title,
-                                style = t.rowTitle.copy(color = c.ink),
+                                style = t.rowTitle.copy(
+                                    color = c.ink,
+                                    fontWeight = if (isNext) androidx.compose.ui.text.font.FontWeight.W600
+                                    else androidx.compose.ui.text.font.FontWeight.W400
+                                ),
                                 maxLines = 1
                             )
                             if (item.timeLabel.isNotBlank()) {
@@ -496,11 +543,10 @@ private fun HomeStatTile(
                 softWrap = false
             )
             Spacer(Modifier.height(4.dp))
-            Text(
+            com.sumago.fieldwork.ui.components.RollingText(
                 text = value,
                 style = t.tileValue.copy(color = fg, fontSize = 20.sp, lineHeight = 24.sp),
-                maxLines = 1,
-                softWrap = false
+                modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(2.dp))
             Row(
@@ -512,8 +558,8 @@ private fun HomeStatTile(
                         Text(
                             text = caption,
                             style = t.tileFoot.copy(color = fg.copy(alpha = 0.66f), fontSize = captionSize, lineHeight = 15.sp),
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = 2,
+                            softWrap = true,
 
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -555,8 +601,12 @@ private fun StatGlyphMark(glyph: String, glyphBars: List<Float>, ring: Float?, f
                 )
             }
         } else {
-            val barW = 3.dp.toPx()
-            val gap = 2.5f.dp.toPx()
+            // No series, no mark. Drawing the baseline alone is what read as a stray line.
+            if (glyphBars.isEmpty() || glyphBars.all { it <= 0f }) return@Canvas
+            val gap = 2f.dp.toPx()
+            // Seven bars have to fit the 22dp mark, so the width comes from the canvas, not a
+            // constant that overflowed it and pushed the only tall bar against the right edge.
+            val barW = ((size.width - gap * (glyphBars.size - 1)) / glyphBars.size).coerceAtLeast(1f)
             val bottom = size.height
             drawLine(
                 color = fg.copy(alpha = 0.22f),
@@ -565,15 +615,15 @@ private fun StatGlyphMark(glyph: String, glyphBars: List<Float>, ring: Float?, f
                 strokeWidth = 1.dp.toPx()
             )
             glyphBars.take(7).forEachIndexed { i, v ->
-                val bh = (size.height - 1.dp.toPx()) * v.coerceIn(0f, 1f)
-                if (bh > 0f) {
-                    drawRoundRect(
-                        color = fg.copy(alpha = 0.75f),
-                        topLeft = androidx.compose.ui.geometry.Offset(i * (barW + gap), bottom - bh),
-                        size = androidx.compose.ui.geometry.Size(barW, bh),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-                    )
-                }
+                // A zero day still gets a visible stub, so the mark reads as seven days.
+                val bh = ((size.height - 1.dp.toPx()) * v.coerceIn(0f, 1f))
+                    .coerceAtLeast(1.5.dp.toPx())
+                drawRoundRect(
+                    color = fg.copy(alpha = if (v > 0f) 0.75f else 0.35f),
+                    topLeft = androidx.compose.ui.geometry.Offset(i * (barW + gap), bottom - bh),
+                    size = androidx.compose.ui.geometry.Size(barW, bh),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                )
             }
         }
     }

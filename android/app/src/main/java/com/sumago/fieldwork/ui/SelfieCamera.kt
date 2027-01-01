@@ -33,6 +33,12 @@ fun SelfieCamera(
     val lifecycleOwner = LocalLifecycleOwner.current
     val imageCapture = remember { ImageCapture.Builder().build() }
     val bound = remember { booleanArrayOf(false) }
+    // The camera must let go when this screen leaves: a bound LifecycleCamera keeps the device
+    // camera on after the check-in, which is the reported "camera stays on" bug.
+    val providerRef = remember { arrayOfNulls<androidx.camera.lifecycle.ProcessCameraProvider>(1) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { runCatching { providerRef[0]?.unbindAll() } }
+    }
 
     AndroidView(
         modifier = modifier,
@@ -47,6 +53,7 @@ fun SelfieCamera(
                     val preview = Preview.Builder().build().also {
                         it.setSurfaceProvider(previewView.surfaceProvider)
                     }
+                    providerRef[0] = provider
                     provider.unbindAll()
                     // A selfie wants the front camera, but only bind it when the device really has
                     // one: an AVD with hw.camera.front=none still offers a front selector that

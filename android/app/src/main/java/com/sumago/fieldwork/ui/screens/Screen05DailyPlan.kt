@@ -80,6 +80,9 @@ import java.util.Calendar
  */
 @Composable
 fun Screen05DailyPlan(
+    onSelectDay: (String) -> Unit = {},
+    selectedDateIso: String? = null,
+    canAddForSelectedDay: Boolean = true,
     planItems: List<PlanRow>,
     workDate: String?,
     hasUnreadNotifications: Boolean,
@@ -132,7 +135,7 @@ fun Screen05DailyPlan(
                 .verticalScroll(rememberScrollState())
         ) {
             Spacer(Modifier.height(4.dp))           // title block -> weekday labels
-            WeekStrip()
+            WeekStrip(selectedIso = selectedDateIso, onSelectDay = onSelectDay)
             Spacer(Modifier.height(19.dp))          // chip row -> MORNING label
 
             PlanSection(
@@ -154,17 +157,29 @@ fun Screen05DailyPlan(
             )
 
             Spacer(Modifier.height(14.dp))          // last card -> dashed add row
-            AddPlanItemRow(onClick = onAddPlanItem)
+            if (canAddForSelectedDay) AddPlanItemRow(onClick = onAddPlanItem)
 
 
             Spacer(Modifier.height(20.dp))
         }
 
-        ScreenBottomCta(
-            text = "Add plan item",
-            leadingIcon = AppIcons.Plus,
-            onClick = onAddPlanItem
-        )
+        if (canAddForSelectedDay) {
+            ScreenBottomCta(
+                text = "Add plan item",
+                leadingIcon = AppIcons.Plus,
+                onClick = onAddPlanItem
+            )
+        } else {
+            // Past days are read-only: no add control anywhere on the screen.
+            Text(
+                text = "Past days are read-only",
+                style = t.support,
+                color = c.textFaint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            )
+        }
     }
 }
 
@@ -180,7 +195,12 @@ private fun todayLabel(): String {
 
 private enum class DayState { Past, Today, Future }
 
-private data class WeekDay(val letter: String, val day: Int, val state: DayState)
+private data class WeekDay(
+    val letter: String,
+    val day: Int,
+    val state: DayState,
+    val date: java.time.LocalDate
+)
 
 private fun currentWeek(): List<WeekDay> {
     val letters = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
@@ -197,14 +217,19 @@ private fun currentWeek(): List<WeekDay> {
             i == 3 -> DayState.Today
             else -> DayState.Future
         }
-        out.add(WeekDay(letters[letterIndex], day, state))
+        val date = java.time.LocalDate.of(
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+        out.add(WeekDay(letters[letterIndex], day, state, date))
         cal.add(Calendar.DAY_OF_MONTH, 1)
     }
     return out
 }
 
 @Composable
-private fun WeekStrip() {
+private fun WeekStrip(selectedIso: String?, onSelectDay: (String) -> Unit) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
     val days = remember { currentWeek() }
@@ -235,27 +260,31 @@ private fun WeekStrip() {
                     )
                 )
                 Spacer(Modifier.height(8.dp))       // weekday label -> chip
+                // Past days open that day read-only; future days are inert and look it.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(40.3.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(
-                            when (d.state) {
-                                DayState.Today -> c.primary
-                                else -> c.surface
-                            }
-                        ),
+                            if (d.date.toString() == selectedIso || (selectedIso == null && d.state == DayState.Today)) c.primary
+                            else c.surface
+                        )
+                        // One control, one effect: selecting a day is what changes the header,
+                        // the list and the save target. Past days select read-only, future days
+                        // select and stay plannable.
+                        .clickable { onSelectDay(d.date.toString()) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = d.day.toString(),
                         style = t.rowTitle.copy(
                             fontWeight = FontWeight(600),
-                            color = when (d.state) {
-                                DayState.Today -> c.onPrimary
-                                DayState.Past -> c.textFaint
-                                DayState.Future -> c.ink
+                            color = when {
+                                d.date.toString() == selectedIso -> c.onPrimary
+                                selectedIso == null && d.state == DayState.Today -> c.onPrimary
+                                d.state == DayState.Past -> c.textFaint
+                                else -> c.ink
                             }
                         )
                     )

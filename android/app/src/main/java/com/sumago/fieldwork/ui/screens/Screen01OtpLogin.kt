@@ -82,14 +82,13 @@ fun Screen01OtpLogin(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(c.navActive),
+                    .background(if (c.isDark) androidx.compose.ui.graphics.Color(0xFFDCE3EA) else androidx.compose.ui.graphics.Color(0xFFB8DDFA)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = AppIcons.MapPin,
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(id = com.sumago.fieldwork.R.drawable.sumago_logo_small),
                     contentDescription = null,
-                    tint = c.onAccent,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
             Spacer(Modifier.width(10.dp))

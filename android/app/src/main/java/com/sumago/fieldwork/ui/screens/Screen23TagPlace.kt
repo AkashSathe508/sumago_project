@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -178,6 +179,7 @@ fun Screen23TagPlace(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding()
                     .onSizeChanged { sheetHeightPx = it.height },
                 shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
                 color = c.surface

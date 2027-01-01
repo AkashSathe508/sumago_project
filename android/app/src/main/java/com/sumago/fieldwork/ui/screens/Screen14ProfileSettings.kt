@@ -21,12 +21,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,11 +59,26 @@ fun Screen14ProfileSettings(
     onChangePasswordClick: () -> Unit,
     onSignOutClick: () -> Unit,
     onHelpClick: () -> Unit = {},
-    onAboutClick: () -> Unit = {}
+    onAboutClick: () -> Unit = {},
+    isManager: Boolean = false,
+    onTeamMapClick: () -> Unit = {},
+    onReviewQueueClick: () -> Unit = {},
+    onPlanVsActualClick: () -> Unit = {},
+    onReportsClick: () -> Unit = {}
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
-    var langIdx by remember { mutableIntStateOf(0) }
+    var langIdx by remember { mutableIntStateOf(com.sumago.fieldwork.data.Language.index) }
+    var showAbout by remember { mutableStateOf(false) }
+
+    if (showAbout) {
+        AboutDialog(
+            session = session,
+            lastSync = lastSync,
+            pendingCount = pendingCount,
+            onDismiss = { showAbout = false }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -150,7 +167,8 @@ fun Screen14ProfileSettings(
                 color = c.surfaceVariant
             ) {
                 Row(modifier = Modifier.fillMaxWidth().padding(5.dp)) {
-                    listOf("English", "मराठी").forEachIndexed { idx, label ->
+                    com.sumago.fieldwork.data.Language.options.forEachIndexed { idx, option ->
+                        val label = option.label
                         val selected = idx == langIdx
                         Box(
                             modifier = Modifier
@@ -158,7 +176,7 @@ fun Screen14ProfileSettings(
                                 .heightIn(min = 36.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) c.surface else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable { langIdx = idx },
+                                .clickable { langIdx = idx; com.sumago.fieldwork.data.Language.select(idx) },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -183,38 +201,74 @@ fun Screen14ProfileSettings(
                     SettingRow(
                         icon = AppIcons.ShieldCheck,
                         tone = 0,
-                        title = "Tracking and privacy",
-                        subtitle = "Share location between check-in and check-out",
+                        title = com.sumago.fieldwork.data.Language.t("tracking"),
                         onClick = onTrackingPrivacyClick
                     )
                     RowDivider()
                     SettingRow(
                         icon = AppIcons.Upload,
                         tone = 1,
-                        title = "Pending uploads",
-                        subtitle = when (pendingCount) {
-                            0 -> "Nothing waiting"
-                            1 -> "1 item waiting for network"
-                            else -> "$pendingCount items waiting for network"
-                        },
+                        title = com.sumago.fieldwork.data.Language.t("pending_uploads"),
                         onClick = onPendingUploadsClick
                     )
                     RowDivider()
                     SettingRow(
                         icon = AppIcons.Bell,
                         tone = 2,
-                        title = "Notifications",
-                        subtitle = "Check-in reminder, review results",
+                        title = com.sumago.fieldwork.data.Language.t("notifications"),
                         onClick = onNotificationsClick
                     )
                     RowDivider()
                     SettingRow(
                         icon = AppIcons.Lock,
                         tone = 3,
-                        title = "Change password",
-                        subtitle = "Set a new password",
+                        title = com.sumago.fieldwork.data.Language.t("change_password"),
                         onClick = onChangePasswordClick
                     )
+                }
+            }
+
+            if (isManager) {
+                // The four manager screens live in the same list, in the same grouped card and the
+                // same row shape as the rest of More. Employees never see this group.
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = c.surface,
+                    border = BorderStroke(1.dp, c.border)
+                ) {
+                    Column {
+                        SettingRow(
+                            icon = AppIcons.Users,
+                            tone = 0,
+                            title = com.sumago.fieldwork.data.Language.t("team_map"),
+                            onClick = onTeamMapClick
+                        )
+                        RowDivider()
+                        SettingRow(
+                            icon = AppIcons.ListCheck,
+                            tone = 1,
+                            title = com.sumago.fieldwork.data.Language.t("review_queue"),
+                            onClick = onReviewQueueClick
+                        )
+                        RowDivider()
+                        SettingRow(
+                            icon = AppIcons.Grid,
+                            tone = 2,
+                            title = com.sumago.fieldwork.data.Language.t("plan_vs_actual"),
+                            onClick = onPlanVsActualClick
+                        )
+                        RowDivider()
+                        SettingRow(
+                            icon = AppIcons.Globe,
+                            tone = 3,
+                            title = com.sumago.fieldwork.data.Language.t("reports"),
+                            onClick = onReportsClick
+                        )
+                    }
                 }
             }
 
@@ -231,17 +285,15 @@ fun Screen14ProfileSettings(
                     SettingRow(
                         icon = AppIcons.Phone,
                         tone = 0,
-                        title = "Help and support",
-                        subtitle = "Contact your manager or admin",
+                        title = com.sumago.fieldwork.data.Language.t("help"),
                         onClick = onHelpClick
                     )
                     RowDivider()
                     SettingRow(
                         icon = AppIcons.Globe,
                         tone = 2,
-                        title = "About",
-                        subtitle = "Field Work · Module 1",
-                        onClick = onAboutClick
+                        title = com.sumago.fieldwork.data.Language.t("about"),
+                        onClick = { showAbout = true }
                     )
                 }
             }
@@ -266,7 +318,7 @@ fun Screen14ProfileSettings(
                     Icon(AppIcons.LogOut, null, tint = c.dangerText, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Sign out",
+                        text = com.sumago.fieldwork.data.Language.t("sign_out"),
                         style = t.rowTitle.copy(color = c.dangerText)
                     )
                 }
@@ -281,7 +333,6 @@ private fun SettingRow(
     icon: ImageVector,
     tone: Int,
     title: String,
-    subtitle: String,
     onClick: () -> Unit
 ) {
     val c = FieldWorkTheme.colors
@@ -312,14 +363,6 @@ private fun SettingRow(
         Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = t.rowTitle.copy(color = c.ink))
-            Spacer(Modifier.height(2.dp))
-            Text(
-                subtitle,
-                style = t.meta.copy(fontSize = 11.sp, color = c.textMuted),
-                // Two lines: at 1.3x a single line cut the subtitle mid-word ("review resu...").
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
         }
         Icon(AppIcons.ChevronRight, null, tint = c.textFaint, modifier = Modifier.size(16.dp))
     }
@@ -334,4 +377,97 @@ private fun RowDivider() {
             .height(1.dp)
             .background(FieldWorkTheme.colors.divider)
     )
+}
+
+/**
+ * About, as an end-user sees it: the app's real version, the account that is signed in, the site
+ * the account is assigned to, and the real sync and upload state. Nothing invented, no developer
+ * notes, no module numbering.
+ */
+@Composable
+private fun AboutDialog(
+    session: SessionUi?,
+    lastSync: String?,
+    pendingCount: Int,
+    onDismiss: () -> Unit
+) {
+    val c = FieldWorkTheme.colors
+    val t = FieldWorkTheme.type
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = {
+            Column {
+                Text("Sumago Field Work", style = t.cardTitle.copy(color = c.ink))
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "Version " + com.sumago.fieldwork.BuildConfig.VERSION_NAME +
+                        " (" + com.sumago.fieldwork.BuildConfig.VERSION_CODE + ")",
+                    style = t.meta.copy(fontSize = 11.5.sp, color = c.textMuted)
+                )
+            }
+        },
+        text = {
+            Column {
+                AboutLine("Signed in as", session?.fullName ?: "Not signed in", t.rowTitle, t.meta, c)
+                if (!session?.email.isNullOrBlank()) {
+                    AboutLine("Email", session?.email ?: "", t.rowTitle, t.meta, c)
+                }
+                if (!session?.role.isNullOrBlank()) {
+                    AboutLine("Role", session?.role ?: "", t.rowTitle, t.meta, c)
+                }
+                if (!session?.siteName.isNullOrBlank()) {
+                    AboutLine("Site", session?.siteName ?: "", t.rowTitle, t.meta, c)
+                }
+                AboutLine("Last sync", lastSync ?: "Not synced yet", t.rowTitle, t.meta, c)
+                AboutLine(
+                    "Waiting to upload",
+                    if (pendingCount == 0) "Nothing waiting" else if (pendingCount == 1) "1 item" else "$pendingCount items",
+                    t.rowTitle, t.meta, c
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Attendance, daily plan, work logs and location are sent to your " +
+                        "organisation's Sumago server while you are on duty.",
+                    style = t.meta.copy(fontSize = 11.5.sp, color = c.textMuted)
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Maps: OpenFreeMap \u00b7 OpenStreetMap contributors",
+                    style = t.meta.copy(fontSize = 11.sp, color = c.textFaint)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Support: your manager or admin",
+                    style = t.meta.copy(fontSize = 11.sp, color = c.textFaint)
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text("Close", color = c.accent)
+            }
+        }
+    )
+}
+
+@Composable
+private fun AboutLine(
+    label: String,
+    value: String,
+    titleStyle: androidx.compose.ui.text.TextStyle,
+    metaStyle: androidx.compose.ui.text.TextStyle,
+    c: com.sumago.fieldwork.ui.theme.FieldWorkColors
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = metaStyle.copy(fontSize = 11.5.sp, color = c.textMuted),
+            modifier = Modifier.weight(1f)
+        )
+        Text(text = value, style = titleStyle.copy(fontSize = 12.5.sp, color = c.ink))
+    }
 }

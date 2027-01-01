@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,19 +97,69 @@ fun Screen16CheckInConfirmed(
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(100.dp)
-                    .clip(CircleShape)
-                    .background(c.tileMint),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = AppIcons.Check,
-                    contentDescription = null,
-                    tint = c.onTileMint,
-                    modifier = Modifier.size(44.dp)
+            // Items 3 and 18: the one hero moment. 600ms, scale 1 -> 1.08 -> 1 on the spec's
+            // spring, a ring expanding 0.8 -> 1.6 while fading 0.35 -> 0, and a 60ms haptic as it
+            // starts. Nothing loops afterwards; the summary below is static.
+            val animationsOn = com.sumago.fieldwork.ui.components.rememberAnimationsEnabled()
+            val scale = remember { androidx.compose.animation.core.Animatable(1f) }
+            val ring = remember { androidx.compose.animation.core.Animatable(0f) }
+            val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+            LaunchedEffect(Unit) {
+                if (animationsOn) {
+                    runCatching {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    }
+                    scale.animateTo(
+                        1.08f,
+                        androidx.compose.animation.core.spring(
+                            dampingRatio = com.sumago.fieldwork.ui.components.Motion.BOUNCE_DAMPING,
+                            stiffness = com.sumago.fieldwork.ui.components.Motion.BOUNCE_STIFFNESS
+                        )
+                    )
+                    scale.animateTo(
+                        1f,
+                        androidx.compose.animation.core.tween(300, easing = com.sumago.fieldwork.ui.components.Motion.EmphasizedDecelerate)
+                    )
+                }
+                ring.snapTo(0f)
+                if (animationsOn) {
+                    ring.animateTo(
+                        1f,
+                        androidx.compose.animation.core.tween(600, easing = com.sumago.fieldwork.ui.components.Motion.EmphasizedDecelerate)
+                    )
+                }
+            }
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(100.dp)
+                        .graphicsLayer {
+                            val r = 0.8f + 0.8f * ring.value
+                            scaleX = r
+                            scaleY = r
+                            alpha = 0.35f * (1f - ring.value)
+                        }
+                        .clip(CircleShape)
+                        .background(c.tileMint)
                 )
+                Box(
+                    modifier = Modifier
+                        .size(100.dp)
+                        .graphicsLayer {
+                            scaleX = scale.value
+                            scaleY = scale.value
+                        }
+                        .clip(CircleShape)
+                        .background(c.tileMint),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Check,
+                        contentDescription = null,
+                        tint = c.onTileMint,
+                        modifier = Modifier.size(44.dp)
+                    )
+                }
             }
         }
 

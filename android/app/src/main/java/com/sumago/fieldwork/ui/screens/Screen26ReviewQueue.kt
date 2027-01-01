@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,13 @@ import com.sumago.fieldwork.ui.components.ScreenHeader
 import com.sumago.fieldwork.ui.components.StatusChip
 import com.sumago.fieldwork.ui.components.workLogStatusLabel
 import com.sumago.fieldwork.ui.components.workLogStatusTone
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.compositeOver
+import com.sumago.fieldwork.ui.components.staggerIn
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
 /**
@@ -80,6 +88,13 @@ fun Screen26ReviewQueue(
     reviewed: List<ReviewQueueRowUi> = emptyList(),
     onFilterClick: () -> Unit = {}
 ) {
+    var firstLoadDone by remember { mutableStateOf(false) }
+    LaunchedEffect(queue.isNotEmpty()) {
+        if (queue.isNotEmpty()) {
+            kotlinx.coroutines.delay(420)
+            firstLoadDone = true
+        }
+    }
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
 
@@ -116,7 +131,14 @@ fun Screen26ReviewQueue(
                 }
             } else {
                 queue.forEachIndexed { idx, row ->
-                    QueueRow(row = row, onClick = { onItemClick(row.id) })
+                    // Item 2: one stagger on first load. Item 15: an unreviewed row is the salient
+                    // one - 2dp accent bar, name at 600 weight, 4 percent tint.
+                    QueueRow(
+                        row = row,
+                        onClick = { onItemClick(row.id) },
+                        salient = idx == 0,
+                        modifier = Modifier.staggerIn(idx, animate = !firstLoadDone)
+                    )
                     if (idx < queue.lastIndex) Spacer(Modifier.height(12.dp))  // row -> row
                 }
             }
@@ -166,22 +188,38 @@ private fun avatarColors(tone: Int): Pair<androidx.compose.ui.graphics.Color, an
 }
 
 @Composable
-private fun QueueRow(row: ReviewQueueRowUi, onClick: () -> Unit) {
+private fun QueueRow(
+    row: ReviewQueueRowUi,
+    onClick: () -> Unit,
+    salient: Boolean = false,
+    modifier: Modifier = Modifier
+) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
     val (bg, fg) = avatarColors(row.avatarTone)
+    val barColor = c.accent
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .then(modifier)
             .padding(horizontal = 20.dp)
             .height(86.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(8.dp),
-        color = c.surface,
+        color = if (salient) c.accent.copy(alpha = 0.04f).compositeOver(c.surface) else c.surface,
         border = BorderStroke(1.dp, c.border)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 17.dp),
+            modifier = Modifier
+                .drawBehind {
+                    if (salient) {
+                        drawRect(
+                            color = barColor,
+                            size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)
+                        )
+                    }
+                }
+                .padding(horizontal = 17.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(

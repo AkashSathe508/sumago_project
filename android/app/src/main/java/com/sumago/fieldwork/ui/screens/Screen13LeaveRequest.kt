@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,19 +51,28 @@ fun Screen13LeaveRequest(
     casualLeft: Int?,
     casualTotal: Int?,
     onBack: () -> Unit,
-    onSubmit: () -> Unit,
+    onSubmit: (from: String, to: String, leaveType: String, reason: String) -> Unit,
+    submitting: Boolean = false,
     onDirtyChange: (Boolean) -> Unit = {}
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+    val context = androidx.compose.ui.platform.LocalContext.current
     var typeIdx by remember { mutableIntStateOf(0) }
+    // Real values from the project's field_leave_type enum, in the order the chips show them.
     val types = listOf("Casual", "Sick", "Comp-off")
+    val typeValues = listOf("casual", "sick", "comp_off")
+    var fromDate by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var toDate by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var reason by remember { mutableStateOf("") }
+    val days = java.time.temporal.ChronoUnit.DAYS.between(fromDate, toDate).toInt() + 1
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
             .safeTopInset()
+            .imePadding()
     ) {
         Row(
             modifier = Modifier
@@ -108,7 +119,7 @@ fun Screen13LeaveRequest(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) c.surface else androidx.compose.ui.graphics.Color.Transparent)
                                 .clickable { typeIdx = idx },
@@ -133,12 +144,22 @@ fun Screen13LeaveRequest(
                 Column(modifier = Modifier.weight(1f)) {
                     LeaveFieldLabel("From", padded = false)
                     Spacer(Modifier.height(8.dp))
-                    DateChip(todayLabel())
+                    DateChip(
+                        text = fromDate.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)),
+                        onClick = {
+                            val picked = openDatePicker(context, fromDate) { fromDate = it; if (toDate < it) toDate = it }
+                        }
+                    )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     LeaveFieldLabel("To", padded = false)
                     Spacer(Modifier.height(8.dp))
-                    DateChip(todayLabel())
+                    DateChip(
+                        text = toDate.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)),
+                        onClick = {
+                            val picked = openDatePicker(context, toDate) { if (it >= fromDate) toDate = it }
+                        }
+                    )
                 }
             }
 
@@ -167,7 +188,7 @@ fun Screen13LeaveRequest(
                     Spacer(Modifier.width(13.dp))
                     Column {
                         Text(
-                            text = "1 working day",
+                            text = if (days == 1) "1 day" else "$days days",
                             style = t.rowTitle.copy(color = c.ink)
                         )
                         Spacer(Modifier.height(2.dp))
@@ -191,12 +212,24 @@ fun Screen13LeaveRequest(
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
-                Box(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Tell your manager why you need this leave",
-                        style = t.body.copy(fontSize = 14.sp, color = c.textFaint)
-                    )
-                }
+                androidx.compose.foundation.text.BasicTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    textStyle = t.body.copy(fontSize = 14.sp, color = c.ink),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(14.dp),
+                    decorationBox = { inner ->
+                        if (reason.isEmpty()) {
+                            Text(
+                                text = "Tell your manager why you need this leave",
+                                style = t.body.copy(fontSize = 14.sp, color = c.textFaint)
+                            )
+                        }
+                        inner()
+                    }
+                )
             }
 
             Spacer(Modifier.height(14.dp))
@@ -220,26 +253,19 @@ fun Screen13LeaveRequest(
         }
 
         Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onSubmit),
-                shape = RoundedCornerShape(16.dp),
-                color = c.accent
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Send request",
-                        style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.onAccent)
+            com.sumago.fieldwork.ui.components.PrimaryButton(
+                text = "Send request",
+                enabled = reason.isNotBlank() && days >= 1,
+                loading = submitting,
+                onClick = {
+                    onSubmit(
+                        fromDate.toString(),
+                        toDate.toString(),
+                        typeValues[typeIdx],
+                        reason.trim()
                     )
                 }
-            }
+            )
         }
     }
 }
@@ -260,7 +286,7 @@ private fun LeaveFieldLabel(text: String, padded: Boolean = true) {
 }
 
 @Composable
-private fun DateChip(text: String) {
+private fun DateChip(text: String, onClick: () -> Unit = {}) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
     Row(
@@ -270,6 +296,7 @@ private fun DateChip(text: String) {
             .clip(RoundedCornerShape(14.dp))
             .background(c.surface)
             .border(1.dp, c.border, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -286,3 +313,18 @@ private fun todayLabel(): String =
     java.time.LocalDate.now().format(
         java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH)
     )
+
+/** Opens the platform date picker and returns the chosen day. */
+private fun openDatePicker(
+    context: android.content.Context,
+    initial: java.time.LocalDate,
+    onPicked: (java.time.LocalDate) -> Unit
+) {
+    android.app.DatePickerDialog(
+        context,
+        { _, y, m, d -> onPicked(java.time.LocalDate.of(y, m + 1, d)) },
+        initial.year,
+        initial.monthValue - 1,
+        initial.dayOfMonth
+    ).show()
+}

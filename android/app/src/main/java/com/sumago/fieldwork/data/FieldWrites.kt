@@ -86,6 +86,31 @@ object FieldWrites {
         return insert("field_plan_items", body)
     }
 
+    /**
+     * A leave request, as M1-05 asks for it: type, from, to, reason. `days` is a generated column
+     * on field_leave_requests, so it is never sent; status starts at 'pending' for the manager.
+     */
+    suspend fun saveLeave(
+        fromDate: String,
+        toDate: String,
+        leaveType: String,
+        reason: String
+    ): Result<Unit> {
+        val uid = myId() ?: return Result.failure(IllegalStateException("Not signed in"))
+        if (reason.isBlank()) return Result.failure(IllegalArgumentException("A leave request needs a reason"))
+        if (toDate < fromDate) return Result.failure(IllegalArgumentException("The last day is before the first"))
+        val payload = buildJsonObject {
+            put("employee_id", uid)
+            put("leave_type", leaveType)
+            put("from_date", fromDate)
+            put("to_date", toDate)
+            put("reason", reason.trim())
+            put("status", "pending")
+            put("client_id", java.util.UUID.randomUUID().toString())
+        }
+        return insert("field_leave_requests", payload)
+    }
+
     /** A work log. status is explicit ('draft'); reviewed_by / reviewed_at stay null. */
     suspend fun saveWorkLog(
         title: String,

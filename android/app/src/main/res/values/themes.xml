@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.SumagoFieldWork" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.SumagoFieldWork" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- The window background matches the custom splash, so there is no flash of a plain
+             window before the app's own splash draws. -->
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
 </resources>

@@ -32,7 +32,8 @@ import androidx.core.content.ContextCompat
 data class DeviceFix(
     val latitude: Double,
     val longitude: Double,
-    val accuracyM: Float
+    val accuracyM: Float,
+    val atMillis: Long = 0L
 )
 
 @Composable
@@ -63,7 +64,7 @@ fun rememberDeviceFix(): DeviceFix? {
         }
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                fix = DeviceFix(location.latitude, location.longitude, location.accuracy)
+                fix = DeviceFix(location.latitude, location.longitude, location.accuracy, location.time)
             }
 
             override fun onProviderEnabled(provider: String) {}
@@ -78,7 +79,7 @@ fun rememberDeviceFix(): DeviceFix? {
             val last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                 ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
             if (last != null) {
-                fix = DeviceFix(last.latitude, last.longitude, last.accuracy)
+                fix = DeviceFix(last.latitude, last.longitude, last.accuracy, last.time)
             }
         }
 
@@ -90,7 +91,7 @@ fun rememberDeviceFix(): DeviceFix? {
                     context.mainExecutor
                 ) { location: Location? ->
                     if (location != null) {
-                        fix = DeviceFix(location.latitude, location.longitude, location.accuracy)
+                        fix = DeviceFix(location.latitude, location.longitude, location.accuracy, location.time)
                     }
                 }
             }
@@ -110,4 +111,23 @@ fun rememberDeviceFix(): DeviceFix? {
     }
 
     return fix
+}
+/**
+ * Whether device location is switched on, as observable state. A plain read of
+ * LocationManager.isLocationEnabled is not observable, so a screen keeps whatever value it saw at
+ * its last recomposition - which is how a check-in could still walk a user to a selfie with
+ * location switched off. This re-reads once a second.
+ */
+@Composable
+fun rememberLocationEnabled(): Boolean {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            enabled = runCatching { lm?.isLocationEnabled ?: true }.getOrDefault(true)
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    return enabled
 }

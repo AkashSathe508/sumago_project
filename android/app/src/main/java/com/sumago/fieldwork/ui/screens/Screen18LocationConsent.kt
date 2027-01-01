@@ -40,10 +40,24 @@ import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 @Composable
 fun Screen18LocationConsent(
     onAllow: () -> Unit,
-    onNotNow: () -> Unit
+    onNotNow: () -> Unit,
+    onDenied: () -> Unit = {}
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+
+    // The app-level consent is not the OS permission. Ask the system for it here, and if it is
+    // denied say so plainly instead of walking the user into a check-in that cannot work.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val denied = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result.values.any { it }
+        denied.value = !granted
+        // The message has to be seen, so a denial also goes back to Home with the reason.
+        if (granted) onAllow() else onDenied()
+    }
 
     Column(
         modifier = Modifier
@@ -122,7 +136,14 @@ fun Screen18LocationConsent(
                     .fillMaxWidth()
                     .height(56.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onAllow),
+                    .clickable {
+                        val fine = android.Manifest.permission.ACCESS_FINE_LOCATION
+                        val coarse = android.Manifest.permission.ACCESS_COARSE_LOCATION
+                        val fineOk = androidx.core.content.ContextCompat.checkSelfPermission(
+                            context, fine
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (fineOk) onAllow() else permission.launch(arrayOf(fine, coarse))
+                    },
                 shape = RoundedCornerShape(16.dp),
                 color = c.accent
             ) {
@@ -136,6 +157,14 @@ fun Screen18LocationConsent(
                         style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.onAccent)
                     )
                 }
+            }
+            if (denied.value) {
+                androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+                androidx.compose.material3.Text(
+                    text = "Location permission was denied. Check-in needs it, so it is off until you allow it in system settings.",
+                    style = t.support,
+                    color = c.warningText
+                )
             }
             Spacer(Modifier.height(12.dp))
             Surface(

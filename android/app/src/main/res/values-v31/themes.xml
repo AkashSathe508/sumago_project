@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SumagoFieldWork" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- No system splash screen: the platform's splash window is painted the splash colour
+             with a transparent icon, so the app opens straight onto its own splash with no logo
+             flash and no second mark. -->
+        <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+</resources>

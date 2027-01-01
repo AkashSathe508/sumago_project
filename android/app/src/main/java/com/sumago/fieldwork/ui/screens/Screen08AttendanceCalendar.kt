@@ -61,6 +61,7 @@ fun Screen08AttendanceCalendar(
     onLeaveClick: () -> Unit,
     onReportClick: () -> Unit,
     onDayDetailClick: () -> Unit,
+    onDayClick: (String) -> Unit = {},
     isLoading: Boolean = false
 ) {
     val c = FieldWorkTheme.colors
@@ -198,6 +199,9 @@ fun Screen08AttendanceCalendar(
                                         modifier = Modifier
                                             .size(32.dp)
                                             .clip(shape)
+                                            // Every day cell opens that day, so the grid is not
+                                            // a picture of the month.
+                                            .clickable { onDayClick(dayKey) }
                                             .then(
                                                 if (statusBg != null) Modifier.background(statusBg)
                                                 else if (isSunday) Modifier.background(holidayCell(c.isDark))

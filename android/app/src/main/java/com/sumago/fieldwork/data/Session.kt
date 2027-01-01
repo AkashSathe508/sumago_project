@@ -15,13 +15,26 @@ import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
+/** One row of field_leave_requests as the leave list needs it. */
+data class LeaveRow(
+    val id: String,
+    val fromDate: String,
+    val toDate: String,
+    val days: Int,
+    val type: String,
+    val status: String,
+    val createdAt: String
+)
+
 /** One row of field_plan_items as the screens need it. */
 data class PlanRow(
     val id: String,
     val title: String,
     val timeLabel: String,
     val status: String,
-    val sortKey: String
+    val sortKey: String,
+    /** The day this item belongs to. The selected day is what filters the list, not this row. */
+    val workDate: String? = null
 )
 
 /** What field_bootstrap() gives the app about the signed-in employee. */
@@ -165,6 +178,22 @@ object Session {
         }
     }
 
+    /**
+     * Sets a new password for the signed-in user. The session is kept: changing a password must
+     * not sign anyone out, which is what happened when the More row jumped to the sign-in screen.
+     */
+    suspend fun changePassword(newPassword: String): Result<Unit> {
+        if (newPassword.length < 8) {
+            return Result.failure(IllegalArgumentException("Use at least 8 characters"))
+        }
+        return runCatching {
+            Supabase.client.auth.updateUser {
+                password = newPassword
+            }
+            Unit
+        }
+    }
+
     suspend fun signOut() {
         try {
             Supabase.client.auth.signOut()
@@ -175,6 +204,36 @@ object Session {
         plans = emptyList()
         error = null
         lastSync = null
+    }
+
+    /**
+     * The signed-in user's own leave requests, newest first. The list screen had no loader
+     * behind it, so it always showed "No leave requests yet" even when rows existed.
+     */
+    suspend fun loadLeaveRequests(): List<LeaveRow> {
+        val uid = Supabase.client.auth.currentUserOrNull()?.id ?: return emptyList()
+        val raw = runCatching {
+            Supabase.client.postgrest["field_leave_requests"].select {
+                filter { eq("employee_id", uid) }
+            }.data
+        }.getOrNull() ?: return emptyList()
+        val rows = JSONArray(raw)
+        val out = ArrayList<LeaveRow>(rows.length())
+        for (i in 0 until rows.length()) {
+            val o = rows.optJSONObject(i) ?: continue
+            out.add(
+                LeaveRow(
+                    id = str(o, "id") ?: "",
+                    fromDate = str(o, "from_date") ?: "",
+                    toDate = str(o, "to_date") ?: "",
+                    days = o.optInt("days", 0),
+                    type = str(o, "leave_type") ?: "",
+                    status = str(o, "status") ?: "",
+                    createdAt = str(o, "created_at") ?: ""
+                )
+            )
+        }
+        return out.sortedByDescending { it.createdAt }
     }
 
     private suspend fun loadPlans(workDate: String?): List<PlanRow> {
@@ -192,7 +251,6 @@ object Session {
         for (i in 0 until rows.length()) {
             val o = rows.optJSONObject(i) ?: continue
             val date = str(o, "work_date")
-            if (workDate != null && date != null && date != workDate) continue
             val plannedAt = str(o, "planned_at")
             out.add(
                 PlanRow(
@@ -200,7 +258,8 @@ object Session {
                     title = str(o, "title") ?: "(untitled)",
                     timeLabel = clock(plannedAt),
                     status = statusLabel(str(o, "status")),
-                    sortKey = plannedAt ?: ""
+                    sortKey = plannedAt ?: "",
+                    workDate = date
                 )
             )
         }

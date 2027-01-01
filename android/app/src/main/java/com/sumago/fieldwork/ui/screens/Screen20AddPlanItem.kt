@@ -46,6 +46,7 @@ import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
 @Composable
 fun Screen20AddPlanItem(
+    saveLabel: String = "Save to today's plan",
     selectedPlaceName: String?,
     siteDistanceLabel: String? = null,
     siteLat: Double? = null,
@@ -245,7 +246,7 @@ fun Screen20AddPlanItem(
                 .fillMaxWidth()
                 .padding(horizontal = sp.screenHorizontal, vertical = 12.dp)
         ) {
-            PrimaryButton(text = "Save to today's plan", enabled = title.isNotBlank(), onClick = { onSave(title, note) })
+            PrimaryButton(text = saveLabel, enabled = title.isNotBlank(), onClick = { onSave(title, note) })
         }
     }
 }

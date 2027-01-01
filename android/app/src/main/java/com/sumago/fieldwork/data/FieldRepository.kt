@@ -1,5 +1,6 @@
 package com.sumago.fieldwork.data
 
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -296,7 +297,11 @@ object FieldRepository {
     suspend fun refreshAttendanceDates(): Boolean {
         if (Session.current == null) return false
         return try {
+            // Scoped to the signed-in user. Without this filter every user's Home tiles were
+            // built from the whole table, so a manager saw the team's hours as their own week.
+            val uid = Supabase.client.auth.currentUserOrNull()?.id ?: return false
             val raw = Supabase.client.postgrest["field_attendance_days"].select {
+                filter { eq("employee_id", uid) }
                 order("work_date", Order.DESCENDING)
                 limit(120)
             }.data
@@ -315,6 +320,42 @@ object FieldRepository {
             _attendanceDates.value = out
             _attendanceHours.value = hours
             _attendanceStatus.value = statuses
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Team-wide attendance for a manager's Home tiles: every employee's rows for the last 120
+     * days, in the same shape as the personal maps. The employee Home keeps reading the
+     * scoped maps, so a manager sees team figures and an employee sees their own.
+     */
+    private val _teamAttendanceHours = MutableStateFlow<Map<String, Double?>>(emptyMap())
+    val teamAttendanceHours: StateFlow<Map<String, Double?>> = _teamAttendanceHours.asStateFlow()
+    private val _teamAttendanceDates = MutableStateFlow<List<String>>(emptyList())
+    val teamAttendanceDates: StateFlow<List<String>> = _teamAttendanceDates.asStateFlow()
+
+    suspend fun refreshTeamAttendance(): Boolean {
+        if (Session.current == null) return false
+        return try {
+            val raw = Supabase.client.postgrest["field_attendance_days"].select {
+                order("work_date", Order.DESCENDING)
+                limit(500)
+            }.data
+            val rows = JSONArray(raw)
+            val dates = ArrayList<String>(rows.length())
+            val hours = HashMap<String, Double?>()
+            for (i in 0 until rows.length()) {
+                val o = rows.optJSONObject(i) ?: continue
+                val d = o.optString("work_date", "")
+                if (d.isBlank() || d == "null") continue
+                dates.add(d)
+                val h = if (o.isNull("hours")) 0.0 else o.optDouble("hours", 0.0)
+                hours[d] = (hours[d] ?: 0.0)!! + h
+            }
+            _teamAttendanceDates.value = dates
+            _teamAttendanceHours.value = hours
             true
         } catch (_: Throwable) {
             false

@@ -35,7 +35,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,6 +87,7 @@ import com.sumago.fieldwork.ui.screens.Screen25LeaveList
 import com.sumago.fieldwork.ui.screens.Screen26ReviewQueue
 import com.sumago.fieldwork.ui.screens.Screen27PlanVsActual
 import com.sumago.fieldwork.ui.screens.Screen28Notifications
+import com.sumago.fieldwork.ui.screens.Screen30ChangePassword
 import com.sumago.fieldwork.ui.screens.Screen29OfflineQueue
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 import kotlinx.coroutines.CancellationException
@@ -99,6 +103,7 @@ import kotlin.math.roundToInt
 sealed class Route(val key: String) {
     data object OtpLogin : Route("01_otp_login")
     data object SignInPassword : Route("19_sign_in_password")
+    data object ChangePassword : Route("30_change_password")
 
     data object HomeToday : Route("02_home_today")
     data object CheckInSelfie : Route("03_check_in_selfie")
@@ -298,6 +303,14 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     val workLogRows by FieldRepository.workLogs.collectAsState()
     val attendanceDates by FieldRepository.attendanceDates.collectAsState()
     val attendanceHours by FieldRepository.attendanceHours.collectAsState()
+    // A manager's Home tiles read the team, an employee's read their own rows.
+    val isManagerRole = !session?.role.isNullOrBlank() && !session.role.equals("employee", ignoreCase = true)
+    val teamHours by FieldRepository.teamAttendanceHours.collectAsState()
+    val teamDates by FieldRepository.teamAttendanceDates.collectAsState()
+    val homeTeamHoursToday = teamHours[java.time.LocalDate.now().toString()]
+    LaunchedEffect(session?.email, isManagerRole) {
+        if (isManagerRole) FieldRepository.refreshTeamAttendance()
+    }
     val attendanceStatus by FieldRepository.attendanceStatus.collectAsState()
     val places by FieldRepository.places.collectAsState()
     val teamPoints by FieldRepository.teamPoints.collectAsState()
@@ -305,6 +318,30 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     // then nothing is written: a check-in without a real position is not a check-in.
     val deviceFix = com.sumago.fieldwork.ui.rememberDeviceFix()
     val appContext = androidx.compose.ui.platform.LocalContext.current
+    // The fix the check-in path can trust: present, recent, and with device location switched on.
+    // A cached last-known position is not enough - with location off the platform still hands one
+    // back, which is how a check-in used to walk the user to a selfie that could not succeed.
+    val fixAgeMs = deviceFix?.let { System.currentTimeMillis() - it.atMillis } ?: Long.MAX_VALUE
+    val deviceLocationOn = com.sumago.fieldwork.ui.rememberLocationEnabled()
+    // A stale timestamp is not a reason to block: the emulator only emits a fix when told to, and a
+    // phone indoors can hold an old one. What must block is location being switched off, which the
+    // observable flag above reports immediately.
+    val fixUsable = deviceFix != null && deviceLocationOn
+    // One distance for both the label and the write: what the person sees is what gets sent.
+    val liveDistanceM: Double? = if (fixUsable && session?.siteLat != null && session?.siteLon != null) {
+        val out = FloatArray(1)
+        android.location.Location.distanceBetween(
+            deviceFix!!.latitude, deviceFix.longitude,
+            session!!.siteLat!!, session.siteLon!!, out
+        )
+        out[0].toDouble()
+    } else null
+    fun liveDistanceLabel(): String? {
+        val m = liveDistanceM ?: return formatSiteDistance(session)
+        val limit = session?.siteRadiusM
+        return if (limit != null) "${m.roundToInt()} m from site \u00b7 limit $limit m"
+        else "${m.roundToInt()} m from site"
+    }
 
     // M1-06: a checked-in day always has the tracking service running, including after the process
     // was killed and the app reopened. It is stopped on check-out.
@@ -324,11 +361,18 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
             raw.contains("already_checked_in", true) -> "You are already checked in today."
             raw.contains("no_check_in_today", true) -> "You have not checked in today."
             raw.contains("already_checked_out", true) -> "You have already checked out today."
-            else -> raw
+            else -> "That did not save. Check your connection and try again."
         }
     }
     val isRefreshing by FieldRepository.isRefreshing.collectAsState()
     val plans = if (cachedPlans.isNotEmpty() || Session.plans.isEmpty()) cachedPlans else Session.plans
+
+    // The leave list's rows. Loaded once per session and after a save, so the screen is never
+    // showing an empty list the data does not support.
+    var leaveRows by remember { mutableStateOf<List<com.sumago.fieldwork.data.LeaveRow>>(emptyList()) }
+    LaunchedEffect(session?.email, session?.casualLeft) {
+        if (session != null) leaveRows = com.sumago.fieldwork.data.Session.loadLeaveRequests()
+    }
     val notificationRows by FieldRepository.notifications.collectAsState()
     // One source for the bell dot and for 28's header: the rows themselves.
     val unreadCount = if (notificationRows.isEmpty()) (com.sumago.fieldwork.data.Session.current?.unread ?: 0) else notificationRows.count { it.readAt == null }
@@ -348,6 +392,10 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     // recreates the activity, Session.current is null again and the user is thrown out.
     // A stored Supabase session means the user is signed in; a slow bootstrap must never throw
     // them back to the auth screen. Only "no stored session at all" goes to sign-in.
+    // The chosen language is restored from prefs before anything renders.
+    val languageContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { com.sumago.fieldwork.data.Language.attach(languageContext) }
+
     LaunchedEffect(bootAttempt) {
         restoringSession = true
         offlineBoot = false
@@ -561,41 +609,25 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(rc.background),
+                .background(androidx.compose.ui.graphics.Color(0xFFB8DDFA)),
             contentAlignment = androidx.compose.ui.Alignment.Center
         ) {
             Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-                androidx.compose.foundation.Canvas(modifier = Modifier.size(96.dp)) {
-                    val stroke = size.minDimension * 0.068f
-                    val r = size.minDimension * 0.315f
-                    val c = center
-                    drawCircle(
-                        color = rc.ink,
-                        radius = r,
-                        center = c,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
-                    )
-                    val p1 = androidx.compose.ui.geometry.Offset(c.x - r * 0.44f, c.y + r * 0.02f)
-                    val p2 = androidx.compose.ui.geometry.Offset(c.x - r * 0.11f, c.y + r * 0.33f)
-                    val p3 = androidx.compose.ui.geometry.Offset(c.x + r * 0.46f, c.y - r * 0.31f)
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(p1.x, p1.y); lineTo(p2.x, p2.y); lineTo(p3.x, p3.y)
-                    }
-                    drawPath(
-                        path = path,
-                        color = rc.ink,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = stroke,
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                            join = androidx.compose.ui.graphics.StrokeJoin.Round
-                        )
-                    )
-                }
+                // The logo sits straight on the splash background: no plate, no card. The
+                // background is the splash blue in both themes so the white top of the sphere
+                // stays visible.
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(id = com.sumago.fieldwork.R.drawable.sumago_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(120.dp)
+                )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
                 Text(
                     text = "Sumago",
                     style = androidx.compose.ui.text.TextStyle(
-                        color = rc.ink,
+                        // The splash background is the light blue in both themes, so the wordmark
+                        // is the light theme's ink in both. It must not follow the dark theme's ink.
+                        color = androidx.compose.ui.graphics.Color(0xFF16233A),
                         fontSize = 30.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                         letterSpacing = (-1.05).sp
@@ -665,10 +697,12 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                 backProgress = if (animationsOn) event.progress else 0f
             }
             backProgress = 0f
-            if (stack.size > 1) {
-                pop()
+            // Back always lands on Today, whatever screen or tab it came from.
+            val here = activeStack().last()
+            if (unsavedDirty && (here == Route.WorkLogEntry || here == Route.AddPlanItem)) {
+                showDiscardDialog = true
             } else {
-                currentTab = BottomTab.Today
+                resetToHome()
             }
         } catch (_: CancellationException) {
             backProgress = 0f
@@ -684,7 +718,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
             confirmButton = {
                 TextButton(onClick = {
                     showDiscardDialog = false
-                    popImmediate()
+                    resetToHome()
                 }) {
                     Text("Discard", color = FieldWorkTheme.colors.error)
                 }
@@ -696,6 +730,20 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
             }
         )
     }
+
+    var leaveSubmitting by remember { mutableStateOf(false) }
+    // The selected Plan day. One piece of state: the header, the list filter, the chip
+    // highlight and the save target all read it.
+    // One piece of state for the day: today, from one place.
+    val todayIso = remember { java.time.LocalDate.now().toString() }
+    var planDate by remember { mutableStateOf(todayIso) }
+    var attendanceDayLabel by remember { mutableStateOf<String?>(null) }
+    // The day the user tapped on the attendance calendar; null means today.
+    var attendanceDayIso by remember { mutableStateOf<String?>(null) }
+    var pwdSaving by remember { mutableStateOf(false) }
+    var pwdError by remember { mutableStateOf<String?>(null) }
+
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -722,15 +770,19 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                     stateHolder.SaveableStateProvider(key = "${currentTab.name}_${route.key}") {
                         when (route) {
                             Route.HomeToday -> Screen02HomeToday(
-                                planItems = plans,
+                                // A manager's Home reads the team's attendance; an employee's
+                                // reads only their own rows.
+                                teamScope = isManagerRole,
+                                // TODAY'S PLAN reads the same day state as the Plan tab.
+                                planItems = plans.filter { it.workDate == todayIso },
                                 weekHoursLabel = formatHoursLabel(
-                                    attendanceHours.filterKeys {
+                                    (if (isManagerRole) teamHours else attendanceHours).filterKeys {
                                         runCatching { LocalDate.parse(it) }.getOrNull()?.let { d ->
                                             !d.isBefore(LocalDate.now().minusDays(6))
                                         } ?: false
                                     }.values.filterNotNull().sum()
                                 ),
-                                weekDaysLabel = attendanceHours.keys.count {
+                                weekDaysLabel = (if (isManagerRole) teamHours else attendanceHours).keys.count {
                                     runCatching { LocalDate.parse(it) }.getOrNull()?.let { d ->
                                         !d.isBefore(LocalDate.now().minusDays(6))
                                     } ?: false
@@ -739,20 +791,31 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 hasUnreadNotifications = unreadCount > 0,
                                 headerSubtitle = homeSubtitle(session),
                                 checkInLabel = checkInStatusLabel(session),
-                                siteLabel = session?.siteName,
-                                siteSubtitle = formatSiteDistance(session),
+                                siteLabel = session?.siteName ?: "No place assigned",
+                                siteSubtitle = liveDistanceLabel(),
                                 siteRadiusM = session?.siteRadiusM,
                                 checkInTime = formatClock(session?.checkInAt),
                                 checkOutTime = formatClock(session?.checkOutAt),
-                                hoursLabel = formatDuration(session?.checkInAt, session?.checkOutAt),
-                                hoursBars = weekHoursBars(attendanceHours),
-                                weekBars = weekPresentBars(attendanceDates),
-                                presentFraction = monthPresentFraction(attendanceDates),
-                                presentPercentLabel = monthPresentFraction(attendanceDates)
+                                hoursLabel = if (isManagerRole) {
+                                    formatHoursLabel(homeTeamHoursToday) ?: "0h 00m"
+                                } else formatDuration(session?.checkInAt, session?.checkOutAt),
+                                hoursBars = weekHoursBars(if (isManagerRole) teamHours else attendanceHours),
+                                weekBars = weekPresentBars(if (isManagerRole) teamDates else attendanceDates),
+                                presentFraction = monthPresentFraction(if (isManagerRole) teamDates else attendanceDates),
+                                presentPercentLabel = monthPresentFraction(if (isManagerRole) teamDates else attendanceDates)
                                     ?.let { "${(it * 100).toInt()}%" },
                                 casualLeaveLeft = session?.casualLeft,
                                 casualLeaveTotal = session?.casualTotal,
                                 avatarInitials = avatarInitials,
+                                // No fix, no check-in: the button says why instead of failing later.
+                                locationAvailable = fixUsable,
+                                onLocationUnavailable = {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            "Location is off or not ready. Turn it on to check in."
+                                        )
+                                    }
+                                },
                                 onCheckInClick = { push(Route.LocationConsent) },
                                 onCheckOutClick = { push(Route.CheckOutHours) },
                                 onBellClick = { push(Route.Notifications) },
@@ -771,13 +834,13 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
 
                             Route.CheckInSelfie -> Screen03CheckInSelfie(
                                 siteName = session?.siteName,
-                                siteDistance = formatSiteDistance(session),
-                                distanceMetres = session?.checkInDistanceM,
+                                siteDistance = liveDistanceLabel(),
+                                distanceMetres = liveDistanceM ?: session?.checkInDistanceM,
                                 radiusMetres = session?.siteRadiusM,
                                 onClose = { pop() },
                                 onSelfieReady = { file ->
                                     scope.launch {
-                                        val f = deviceFix
+                                        val f = if (fixUsable) deviceFix else null
                                         if (f == null) {
                                             snackbarHostState.showSnackbar("No location fix yet. Move into the open and try again.")
                                         } else {
@@ -801,7 +864,15 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                                         .start(appContext)
                                                     push(Route.CheckInConfirmed)
                                                 } else {
-                                                    snackbarHostState.showSnackbar(writeError(res.exceptionOrNull()))
+                                                    val rawMsg = res.exceptionOrNull()?.message ?: ""
+                                                    // One check-in per day: when the server says the day already has one,
+                                                    // show the finished day instead of putting a sentence in a slot.
+                                                    if (rawMsg.contains("already_checked_in", true)) {
+                                                        Session.refresh()
+                                                        pop()
+                                                    } else {
+                                                        snackbarHostState.showSnackbar(writeError(res.exceptionOrNull()))
+                                                    }
                                                 }
                                             }
                                         }
@@ -848,9 +919,12 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                             )
 
                             Route.DailyPlan -> Screen05DailyPlan(
-                                planItems = plans,
+                                selectedDateIso = planDate,
+                                canAddForSelectedDay = planDate >= todayIso,
+                                onSelectDay = { iso -> planDate = iso },
+                                planItems = plans.filter { it.workDate == planDate },
                                 isLoading = isRefreshing,
-                                workDate = formatWorkDate(session?.workDate),
+                                workDate = formatIsoDay(planDate) ?: formatWorkDate(session?.workDate),
                                 hasUnreadNotifications = unreadCount > 0,
                                 avatarInitials = avatarInitials,
                                 onAddPlanItem = { push(Route.AddPlanItem) },
@@ -931,7 +1005,12 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 onAvatarClick = { switchTab(BottomTab.More) },
                                 onLeaveClick = { push(Route.LeaveList) },
                                 onReportClick = { push(Route.Reports) },
-                                onDayDetailClick = { push(Route.AttendanceDayDetail) }
+                                onDayDetailClick = { push(Route.AttendanceDayDetail) },
+                                onDayClick = { iso ->
+                                    attendanceDayIso = iso
+                                    attendanceDayLabel = formatIsoDay(iso) ?: iso
+                                    push(Route.AttendanceDayDetail)
+                                }
                             )
 
                             Route.LiveLocationMyDay -> Screen09LiveLocationMyDay(
@@ -1103,22 +1182,68 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                             Route.LeaveRequest -> Screen13LeaveRequest(
                                 casualLeft = session?.casualLeft,
                                 casualTotal = session?.casualTotal,
+                                submitting = leaveSubmitting,
                                 onBack = { pop() },
-                                onSubmit = { pop() }
+                                onSubmit = { from, to, type, reason ->
+                                    scope.launch {
+                                        leaveSubmitting = true
+                                        val res = com.sumago.fieldwork.data.FieldWrites.saveLeave(
+                                            fromDate = from,
+                                            toDate = to,
+                                            leaveType = type,
+                                            reason = reason
+                                        )
+                                        leaveSubmitting = false
+                                        if (res.isSuccess) {
+                                            snackbarHostState.showSnackbar("Leave request sent to your manager")
+                                            popImmediate()
+                                        } else {
+                                            snackbarHostState.showSnackbar(
+                                                "Could not send: " + (res.exceptionOrNull()?.message ?: "unknown error")
+                                            )
+                                        }
+                                    }
+                                }
                             )
 
                             Route.ProfileSettings -> Screen14ProfileSettings(
                                 session = session,
+                                isManager = !session?.role.isNullOrBlank() &&
+                                    !session.role.equals("employee", ignoreCase = true),
+                                onTeamMapClick = { switchTab(BottomTab.Map) },
+                                onReviewQueueClick = { push(Route.ReviewQueue) },
+                                onPlanVsActualClick = { push(Route.PlanVsActual) },
+                                onReportsClick = { push(Route.Reports) },
                                 lastSync = Session.lastSync,
                                 pendingCount = queuedActions.size,
                                 onBellClick = { push(Route.Notifications) },
                                 onTrackingPrivacyClick = { push(Route.LocationConsent) },
                                 onPendingUploadsClick = { push(Route.OfflineQueue) },
                                 onNotificationsClick = { push(Route.Notifications) },
-                                onChangePasswordClick = { authRoute = Route.SignInPassword },
+                                onChangePasswordClick = { push(Route.ChangePassword) },
                                 onSignOutClick = {
                                     scope.launch { Session.signOut() }
                                     authRoute = Route.SignInPassword
+                                }
+                            )
+
+                            Route.ChangePassword -> Screen30ChangePassword(
+                                onBack = { pop() },
+                                saving = pwdSaving,
+                                error = pwdError,
+                                onSave = { pw ->
+                                    scope.launch {
+                                        pwdSaving = true
+                                        pwdError = null
+                                        val res = Session.changePassword(pw)
+                                        pwdSaving = false
+                                        if (res.isSuccess) {
+                                            snackbarHostState.showSnackbar("Password changed")
+                                            pop()
+                                        } else {
+                                            pwdError = res.exceptionOrNull()?.message ?: "Could not change the password"
+                                        }
+                                    }
                                 }
                             )
 
@@ -1214,11 +1339,18 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                             )
 
                             Route.LocationConsent -> Screen18LocationConsent(
+                                // A denial keeps the consent screen up: the screen itself says what
+                                // is wrong and what to do, instead of dropping the user on Home with
+                                // a message that fades.
+                                onDenied = {},
                                 onAllow = { push(Route.CheckInSelfie) },
                                 onNotNow = { pop() }
                             )
 
                             Route.AddPlanItem -> Screen20AddPlanItem(
+                                saveLabel = if (planDate == todayIso)
+                                    "Save to today's plan"
+                                else "Save to " + (formatIsoDay(planDate) ?: "the plan"),
                                 selectedPlaceName = session?.siteName,
                                 siteDistanceLabel = formatSiteMetres(session)?.replace(" from site", " away"),
                                 siteLat = session?.siteLat,
@@ -1230,7 +1362,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                     scope.launch {
                                         val res = com.sumago.fieldwork.data.FieldWrites.savePlanItem(
                                             title = if (note.isBlank()) title else title + " — " + note,
-                                            workDate = session?.workDate
+                                            workDate = planDate
                                         )
                                         if (res.isSuccess) {
                                             FieldRepository.refreshPlans()
@@ -1333,9 +1465,15 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                             )
 
                             Route.AttendanceDayDetail -> Screen24AttendanceDayDetail(
-                                onBack = { pop() },
-                                dateLabel = formatWorkDate(session?.workDate),
-                                status = checkInStatusLabel(session),
+                                onBack = { pop(); attendanceDayLabel = null; attendanceDayIso = null },
+                                dateLabel = attendanceDayLabel ?: formatWorkDate(session?.workDate),
+                                status = if (attendanceDayIso == null ||
+                                    attendanceDayIso == java.time.LocalDate.now().toString()
+                                ) checkInStatusLabel(session) else {
+                                    (attendanceStatus[attendanceDayIso] ?: "no_attendance")
+                                        .replace('_', ' ')
+                                        .replaceFirstChar { it.uppercase() }
+                                },
                                 rows = listOfNotNull(
                                     formatClock(session?.checkInAt)?.let {
                                         DayDetailRowUi("Check-in", session?.siteName ?: "", it)
@@ -1353,6 +1491,21 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 onBack = { pop() },
                                 casualLeft = session?.casualLeft,
                                 casualTotal = session?.casualTotal,
+                                requests = leaveRows.map { row ->
+                                    com.sumago.fieldwork.ui.screens.LeaveRequestRowUi(
+                                        id = row.id,
+                                        dateLabel = if (row.fromDate == row.toDate) {
+                                            formatIsoDay(row.fromDate) ?: row.fromDate
+                                        } else {
+                                            (formatIsoDay(row.fromDate) ?: row.fromDate) + " - " +
+                                                (formatIsoDay(row.toDate) ?: row.toDate)
+                                        },
+                                        meta = row.days.toString() +
+                                            (if (row.days == 1) " day" else " days") +
+                                            (if (row.type.isBlank()) "" else " - " + row.type.replace('_', ' ')),
+                                        status = row.status.replaceFirstChar { it.uppercase() }
+                                    )
+                                },
                                 avatarInitials = avatarInitials,
                                 onApplyLeave = { push(Route.LeaveRequest) }
                             )
@@ -1362,7 +1515,14 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 avatarInitials = avatarInitials,
                                 onAvatarClick = { switchTab(BottomTab.More) },
                                 onItemClick = { id -> reviewLogIdState.value = id; push(Route.ManagerReview) },
-                                emptySubtitle = if (reviewQueueError != null) "Could not load the review queue" else null,
+                                // A role that cannot see the queue gets told so, instead of an error that reads
+                                // like the app is broken.
+                                emptySubtitle = when {
+                                    session?.role?.equals("employee", ignoreCase = true) == true ->
+                                        "Only managers and admins see the review queue."
+                                    reviewQueueError != null -> "Could not load the review queue"
+                                    else -> null
+                                },
                                 queue = reviewQueueRows
                                     .filter { it.status == "submitted" || it.status == "returned" }
                                     .map { r -> reviewQueueRowUi(r, "Submitted") },
@@ -1455,7 +1615,10 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                 }
             }
 
-            if (currentRoute.showsBottomBar()) {
+            // With the keyboard open the bottom bar would sit under it and squeeze the form
+            // between the bar and the IME. It steps aside; the screen's own imePadding then puts
+            // its primary button directly above the keyboard.
+            if (currentRoute.showsBottomBar() && !imeVisible) {
                 FieldWorkBottomBar(
                     selectedTab = currentTab,
                     onTabSelected = ::switchTab
@@ -1477,7 +1640,10 @@ private fun weekHoursBars(hours: Map<String, Double?>): List<Float> {
         hours[today.minusDays(back.toLong()).toString()] ?: 0.0
     }
     val max = series.maxOrNull() ?: 0.0
-    return if (max <= 0.0) emptyList() else series.map { (it / max).toFloat() }
+    // A sparkline needs a shape. With one day of data the other six bars are zero-width and the
+    // mark reads as a stray tick, so it is not drawn at all until there are two days with hours.
+    val nonZero = series.count { it > 0.0 }
+    return if (max <= 0.0 || nonZero < 2) emptyList() else series.map { (it / max).toFloat() }
 }
 
 private fun weekPresentBars(dates: List<String>): List<Float> {
@@ -1521,4 +1687,14 @@ private fun reviewQueueRowUi(r: com.sumago.fieldwork.data.FieldRepository.Review
         status = statusLabel,
         avatarTone = if (statusLabel == "Approved") 1 else 0
     )
+}
+
+/** "2 Jan" from an ISO date, for the Plan header and the save label. */
+private fun formatIsoDay(iso: String?): String? {
+    if (iso.isNullOrBlank()) return null
+    return runCatching {
+        java.time.LocalDate.parse(iso).format(
+            java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
+        )
+    }.getOrNull()
 }

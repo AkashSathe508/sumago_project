@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#B8DDFA</color>
+    <!-- The splash background. Light blue in both themes: the logo's top is white and would
+         disappear on a white or near-white background. -->
+    <color name="splash_background">#B8DDFA</color>
 </resources>

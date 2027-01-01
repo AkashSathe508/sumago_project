@@ -33,10 +33,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -66,18 +68,19 @@ fun BrandHeader(modifier: Modifier = Modifier) {
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // The brand mark is the real logo on a light plate, in both themes: its edge is light and
+        // would fringe straight onto a dark surface.
         Box(
             modifier = Modifier
                 .size(44.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(c.accent),
+                .background(if (c.isDark) androidx.compose.ui.graphics.Color(0xFFDCE3EA) else androidx.compose.ui.graphics.Color(0xFFB8DDFA)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = AppIcons.MapPin,
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = com.sumago.fieldwork.R.drawable.sumago_logo_small),
                 contentDescription = null,
-                tint = c.onAccent,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(32.dp)
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -571,41 +574,92 @@ fun PrimaryButton(
     onClick: () -> Unit,
     leadingIcon: ImageVector? = null,
     enabled: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    loading: Boolean = false
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+    val animationsOn = rememberAnimationsEnabled()
     val interactionSource = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interactionSource,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(FieldWorkTheme.spacing.buttonHeight)
-            .sumagoPressScale(interactionSource, pressedScale = 0.98f),
-        shape = RoundedCornerShape(FieldWorkTheme.radii.md),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = c.accent,
-            contentColor = c.onAccent,
-            disabledContainerColor = c.surfaceVariant,
-            disabledContentColor = c.textFaint
+
+    // Item 6: the button becomes the spinner. Label out in 100ms, container eases to a 56dp
+    // circle over 200ms, a 16dp indicator fades in at 100ms. Reversing is the same path back.
+    val collapsed by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (loading && animationsOn) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = Motion.UTILITY_LONG_MS,
+            easing = Motion.Standard
         ),
-        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp)
+        label = "collapse"
+    )
+    val labelAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (loading && animationsOn) 0f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 100),
+        label = "labelAlpha"
+    )
+    val spinnerAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (loading && animationsOn) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 100, delayMillis = 100),
+        label = "spinnerAlpha"
+    )
+    val fullWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 40.dp)
+    val width = androidx.compose.ui.unit.lerp(fullWidth, 56.dp, collapsed)
+    val corner = androidx.compose.ui.unit.lerp(FieldWorkTheme.radii.md, 28.dp, collapsed)
+
+    androidx.compose.foundation.layout.Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center
     ) {
-        if (leadingIcon != null) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onClick,
+            enabled = enabled && !loading,
+            interactionSource = interactionSource,
+            modifier = Modifier
+                .width(width)
+                .height(FieldWorkTheme.spacing.buttonHeight)
+                .squashPress(interactionSource),
+            shape = RoundedCornerShape(corner),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = c.accent,
+                contentColor = c.onAccent,
+                disabledContainerColor = c.surfaceVariant,
+                disabledContentColor = c.textFaint
+            ),
+            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp)
+        ) {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.graphicsLayer { alpha = labelAlpha }
+                ) {
+                    if (leadingIcon != null) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = text,
+                        style = t.rowTitle.copy(color = if (enabled) c.onAccent else c.textFaint)
+                    )
+                }
+                if (spinnerAlpha > 0.01f) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { alpha = spinnerAlpha },
+                        color = c.onAccent,
+                        strokeWidth = 2.dp
+                    )
+                }
+            }
         }
-        Text(
-            text = text,
-            style = t.rowTitle.copy(color = if (enabled) c.onAccent else c.textFaint)
-        )
     }
 }
 
@@ -743,7 +797,7 @@ fun FieldWorkBottomBar(
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = tab.label,
+                        text = com.sumago.fieldwork.data.Language.t(tab.label.lowercase()),
                         style = t.meta.copy(
                             color = tint,
                             // Natural line box: the mono style's 14 sp lineHeight clips descenders
