@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -122,14 +124,15 @@ fun SumagoAlert(
                     )
                 }
                 if (!actionLabel.isNullOrBlank() && onActionClick != null) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = actionLabel,
                         style = t.chip.copy(color = iconTint),
                         modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onActionClick)
-                            .padding(vertical = 4.dp)
+                            .clickable(role = Role.Button, onClick = onActionClick)
+                            .padding(horizontal = 4.dp, vertical = 12.dp)
                     )
                 }
             }

@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.ui.components.AppIcons
+import com.sumago.fieldwork.ui.components.BackTopBar
+import com.sumago.fieldwork.ui.components.SegmentedControl
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
 /**
@@ -74,29 +76,7 @@ fun Screen13LeaveRequest(
             .safeTopInset()
             .imePadding()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 20.dp, top = 0.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(c.surface)
-                    .border(1.dp, c.border, CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(AppIcons.ChevronLeft, "Back", tint = c.ink, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Text(
-                text = "Apply for leave",
-                style = t.cardTitle.copy(fontSize = 18.sp, fontWeight = FontWeight(700), color = c.ink)
-            )
-        }
+        BackTopBar(title = "Apply for leave", onBack = onBack, topPadding = 3.dp)
 
         Column(
             modifier = Modifier
@@ -106,32 +86,12 @@ fun Screen13LeaveRequest(
             Spacer(Modifier.height(20.dp))
             LeaveFieldLabel("Type")
             Spacer(Modifier.height(8.dp))
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = c.surfaceVariant
-            ) {
-                Row(modifier = Modifier.fillMaxWidth().padding(5.dp)) {
-                    types.forEachIndexed { idx, label ->
-                        val selected = idx == typeIdx
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) c.surface else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable { typeIdx = idx },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = t.support.copy(color = if (selected) c.ink else c.textMuted)
-                            )
-                        }
-                    }
-                }
+            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                SegmentedControl(
+                    options = types,
+                    selectedIndex = typeIdx,
+                    onSelect = { typeIdx = it }
+                )
             }
 
             Spacer(Modifier.height(18.dp))
@@ -168,7 +128,7 @@ fun Screen13LeaveRequest(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -192,10 +152,17 @@ fun Screen13LeaveRequest(
                             style = t.rowTitle.copy(color = c.ink)
                         )
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "${casualLeft ?: 0} of ${casualTotal ?: 0} casual days still available",
-                            style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
-                        )
+                        if (typeIdx == 0 && casualLeft != null && casualTotal != null) {
+                            Text(
+                                text = "$casualLeft of $casualTotal casual days still available",
+                                style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
+                            )
+                        } else if (typeIdx == 0) {
+                            Text(
+                                text = "Balance unavailable",
+                                style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
+                            )
+                        }
                     }
                 }
             }
@@ -214,7 +181,10 @@ fun Screen13LeaveRequest(
             ) {
                 androidx.compose.foundation.text.BasicTextField(
                     value = reason,
-                    onValueChange = { reason = it },
+                    onValueChange = {
+                        reason = it
+                        onDirtyChange(it.isNotBlank())
+                    },
                     textStyle = t.body.copy(fontSize = 14.sp, color = c.ink),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
                     modifier = Modifier
@@ -232,22 +202,25 @@ fun Screen13LeaveRequest(
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = AppIcons.AlertTriangle,
-                    contentDescription = null,
-                    tint = c.warningText,
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Applying inside 2 days usually needs a call to your manager.",
-                    style = t.meta.copy(fontSize = 10.5.sp, color = c.textMuted)
-                )
+            val daysUntilStart = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), fromDate)
+            if (daysUntilStart in 0..2) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = AppIcons.AlertTriangle,
+                        contentDescription = null,
+                        tint = c.warningText,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Applying inside 2 days usually needs a call to your manager.",
+                        style = t.meta.copy(fontSize = 10.5.sp, color = c.textMuted)
+                    )
+                }
             }
             Spacer(Modifier.height(20.dp))
         }

@@ -29,7 +29,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -53,12 +54,18 @@ import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 @Composable
 fun Screen15CheckInOutsideReason(
     distanceLabel: String?,
-    onConfirmOutside: () -> Unit,
+    onConfirmOutside: (String) -> Unit,
     onCancel: () -> Unit,
     onReasonChange: (String) -> Unit = {}
 ) {
+    var selectedChip by remember { mutableStateOf<String?>(null) }
     var otherReason by remember { mutableStateOf("") }
     val otherFocus = remember { FocusRequester() }
+    val effectiveReason = when {
+        selectedChip == "Other" || otherReason.isNotBlank() -> otherReason.trim()
+        !selectedChip.isNullOrBlank() -> selectedChip!!
+        else -> ""
+    }
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
 
@@ -76,7 +83,7 @@ fun Screen15CheckInOutsideReason(
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                shape = RoundedCornerShape(topStart = FieldWorkTheme.radii.sheet, topEnd = FieldWorkTheme.radii.sheet),
                 color = c.surface
             ) {
                 Column(
@@ -119,14 +126,31 @@ fun Screen15CheckInOutsideReason(
                         style = t.rowTitle.copy(color = c.ink)
                     )
                     Spacer(Modifier.height(12.dp))
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        QuickChip("Client meeting")
-                        QuickChip("Traffic delay")
-                        QuickChip("Material pickup")
-                        QuickChip("Other", onClick = { runCatching { otherFocus.requestFocus() } })
+                        listOf("Client meeting", "Traffic delay", "Material pickup").forEach { reason ->
+                            QuickChip(
+                                text = reason,
+                                selected = selectedChip == reason,
+                                onClick = {
+                                    selectedChip = reason
+                                    otherReason = ""
+                                    onReasonChange(reason)
+                                }
+                            )
+                        }
+                        QuickChip(
+                            text = "Other",
+                            selected = selectedChip == "Other",
+                            onClick = {
+                                selectedChip = "Other"
+                                onReasonChange(otherReason.trim())
+                                runCatching { otherFocus.requestFocus() }
+                            }
+                        )
                     }
 
                     Spacer(Modifier.height(16.dp))
@@ -152,7 +176,11 @@ fun Screen15CheckInOutsideReason(
                             }
                             BasicTextField(
                                 value = otherReason,
-                                onValueChange = { otherReason = it },
+                                onValueChange = {
+                                    otherReason = it
+                                    if (it.isNotBlank()) selectedChip = "Other"
+                                    onReasonChange(it.trim())
+                                },
                                 textStyle = t.body.copy(fontSize = 14.sp, color = c.ink),
                                 cursorBrush = SolidColor(c.ink),
                                 modifier = Modifier
@@ -169,26 +197,12 @@ fun Screen15CheckInOutsideReason(
                     )
 
                     Spacer(Modifier.height(20.dp))
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onConfirmOutside),
-                        shape = RoundedCornerShape(16.dp),
-                        color = c.accent
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Check in as outside",
-                                style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.onAccent)
-                            )
-                        }
-                    }
+                    val canSubmit = effectiveReason.isNotBlank()
+                    com.sumago.fieldwork.ui.components.PrimaryButton(
+                        text = "Check in as outside",
+                        enabled = canSubmit,
+                        onClick = { onConfirmOutside(effectiveReason) }
+                    )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = "Cancel",
@@ -207,22 +221,26 @@ fun Screen15CheckInOutsideReason(
 }
 
 @Composable
-private fun QuickChip(text: String, onClick: (() -> Unit)? = null) {
+private fun QuickChip(text: String, selected: Boolean = false, onClick: (() -> Unit)? = null) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
     Row(
         modifier = Modifier
             .height(34.dp)
             .clip(RoundedCornerShape(17.dp))
-            .background(c.surfaceVariant)
-            .border(1.dp, c.border, RoundedCornerShape(17.dp))
+            .background(if (selected) c.tileSky else c.surfaceVariant)
+            .border(1.dp, if (selected) c.tileSky else c.border, RoundedCornerShape(17.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = text,
-            style = t.meta.copy(fontSize = 10.5.sp, color = c.textSecondary)
+            style = t.meta.copy(
+                fontSize = 10.5.sp,
+                fontWeight = if (selected) FontWeight(600) else FontWeight(400),
+                color = if (selected) c.onTileSky else c.textSecondary
+            )
         )
     }
 }

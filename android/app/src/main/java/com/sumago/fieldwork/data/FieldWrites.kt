@@ -118,13 +118,14 @@ object FieldWrites {
         planItemId: String? = null,
         startedAt: String? = null,
         endedAt: String? = null,
-        meetingNotes: String? = null
+        meetingNotes: String? = null,
+        clientId: String = java.util.UUID.randomUUID().toString()
     ): Result<Unit> {
         val uid = myId() ?: return Result.failure(IllegalStateException("Not signed in"))
         if (title.isBlank()) return Result.failure(IllegalArgumentException("A work log needs a title"))
         val payload = buildJsonObject {
             put("employee_id", uid)
-            put("client_id", java.util.UUID.randomUUID().toString())
+            put("client_id", clientId)
             put("title", title.trim())
             put("body", body)
             if (meetingNotes != null) put("meeting_notes", meetingNotes)
@@ -165,6 +166,9 @@ object FieldWrites {
         decision: String,
         note: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (decision != "approved" && decision != "returned") {
+            return@withContext Result.failure(IllegalArgumentException("Invalid review decision: $decision"))
+        }
         runCatching {
             Supabase.client.postgrest.rpc(
                 "field_review_work_log",
@@ -227,17 +231,24 @@ object FieldWrites {
         val path = uid + "/" + System.currentTimeMillis() + ".jpg"
         val endpoint = com.sumago.fieldwork.BuildConfig.SUPABASE_URL.trimEnd('/') +
             "/storage/v1/object/module1-selfies/" + path
+        var conn: java.net.HttpURLConnection? = null
         try {
-            val conn = java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.doOutput = true
-            conn.setRequestProperty("apikey", com.sumago.fieldwork.BuildConfig.SUPABASE_ANON_KEY)
-            conn.setRequestProperty("Authorization", "Bearer " + token)
-            conn.setRequestProperty("Content-Type", "image/jpeg")
-            conn.setRequestProperty("x-upsert", "false")
-            conn.outputStream.use { it.write(file.readBytes()) }
+            conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                setRequestProperty("apikey", com.sumago.fieldwork.BuildConfig.SUPABASE_ANON_KEY)
+                setRequestProperty("Authorization", "Bearer " + token)
+                setRequestProperty("Content-Type", "image/jpeg")
+                setRequestProperty("x-upsert", "false")
+            }
+            conn.outputStream.use { out ->
+                file.inputStream().use { input -> input.copyTo(out) }
+            }
             val code = conn.responseCode
             if (code in 200..299) {
+                runCatching { file.delete() }
                 Result.success(path)
             } else {
                 val body = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
@@ -245,6 +256,8 @@ object FieldWrites {
             }
         } catch (t: Throwable) {
             Result.failure(t)
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 
@@ -266,7 +279,7 @@ object FieldWrites {
             val body = buildJsonObject {
                 put("p_lat", latitude)
                 put("p_lon", longitude)
-                put("p_accuracy_m", accuracyM)
+                put("p_accuracy_m", accuracyM?.takeIf { it.isFinite() })
                 put("p_photo_path", photoPath)
                 put("p_outside_reason", outsideReason)
             }
@@ -290,7 +303,7 @@ object FieldWrites {
             val body = buildJsonObject {
                 put("p_lat", latitude)
                 put("p_lon", longitude)
-                put("p_accuracy_m", accuracyM)
+                put("p_accuracy_m", accuracyM?.takeIf { it.isFinite() })
             }
             Supabase.client.postgrest.rpc("field_check_out", body)
             Result.success(Unit)
@@ -301,14 +314,19 @@ object FieldWrites {
 
     /** The id of the day that is open for this employee, or null when there is none. */
     private suspend fun currentCheckedInDayId(): String? = withContext(Dispatchers.IO) {
+        val uid = myId() ?: return@withContext null
         runCatching {
             val raw = Supabase.client.postgrest["field_attendance_days"].select {
+                filter {
+                    eq("employee_id", uid)
+                    eq("status", "checked_in")
+                }
                 order("work_date", Order.DESCENDING)
                 limit(1)
             }.data
             val arr = JSONArray(raw)
             val row = if (arr.length() == 0) null else arr.optJSONObject(0)
-            if (row != null && row.optString("status") == "checked_in") row.optString("id") else null
+            row?.optString("id")?.takeIf { it.isNotBlank() && it != "null" }
         }.getOrNull()
     }
 

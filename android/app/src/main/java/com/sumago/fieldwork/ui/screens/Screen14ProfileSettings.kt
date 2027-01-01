@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.data.SessionUi
 import com.sumago.fieldwork.ui.components.AppIcons
+import com.sumago.fieldwork.ui.components.SegmentedControl
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
 /**
@@ -60,6 +61,7 @@ fun Screen14ProfileSettings(
     onSignOutClick: () -> Unit,
     onHelpClick: () -> Unit = {},
     onAboutClick: () -> Unit = {},
+    hasUnreadNotifications: Boolean = false,
     isManager: Boolean = false,
     onTeamMapClick: () -> Unit = {},
     onReviewQueueClick: () -> Unit = {},
@@ -70,6 +72,34 @@ fun Screen14ProfileSettings(
     val t = FieldWorkTheme.type
     var langIdx by remember { mutableIntStateOf(com.sumago.fieldwork.data.Language.index) }
     var showAbout by remember { mutableStateOf(false) }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
+
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            containerColor = c.surface,
+            title = { Text("Sign out?", style = t.cardTitle.copy(color = c.ink)) },
+            text = {
+                Text(
+                    "You will need to sign in again to check in or submit work logs.",
+                    style = t.support.copy(color = c.textMuted)
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showSignOutConfirm = false
+                    onSignOutClick()
+                }) {
+                    Text(com.sumago.fieldwork.data.Language.t("sign_out"), color = c.dangerText)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showSignOutConfirm = false }) {
+                    Text("Cancel", color = c.accent)
+                }
+            }
+        )
+    }
 
     if (showAbout) {
         AboutDialog(
@@ -98,7 +128,7 @@ fun Screen14ProfileSettings(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Profile",
+                    text = com.sumago.fieldwork.data.Language.t("profile"),
                     style = t.screenTitle.copy(fontSize = 22.sp, lineHeight = 26.sp, color = c.ink),
                     modifier = Modifier.weight(1f)
                 )
@@ -111,6 +141,16 @@ fun Screen14ProfileSettings(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(AppIcons.Bell, "Notifications", tint = c.ink, modifier = Modifier.size(18.dp))
+                    if (hasUnreadNotifications) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 8.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(c.notificationDot)
+                        )
+                    }
                 }
             }
 
@@ -154,38 +194,20 @@ fun Screen14ProfileSettings(
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Language",
+                text = com.sumago.fieldwork.data.Language.t("language"),
                 style = t.meta.copy(fontSize = 11.sp, color = c.textMuted),
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
             Spacer(Modifier.height(4.dp))
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = c.surfaceVariant
-            ) {
-                Row(modifier = Modifier.fillMaxWidth().padding(5.dp)) {
-                    com.sumago.fieldwork.data.Language.options.forEachIndexed { idx, option ->
-                        val label = option.label
-                        val selected = idx == langIdx
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 36.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) c.surface else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable { langIdx = idx; com.sumago.fieldwork.data.Language.select(idx) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = t.support.copy(color = if (selected) c.ink else c.textMuted)
-                            )
-                        }
+            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                SegmentedControl(
+                    options = com.sumago.fieldwork.data.Language.options.map { it.label },
+                    selectedIndex = langIdx,
+                    onSelect = { idx ->
+                        langIdx = idx
+                        com.sumago.fieldwork.data.Language.select(idx)
                     }
-                }
+                )
             }
 
             Spacer(Modifier.height(11.dp))
@@ -193,7 +215,7 @@ fun Screen14ProfileSettings(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -236,7 +258,7 @@ fun Screen14ProfileSettings(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                     color = c.surface,
                     border = BorderStroke(1.dp, c.border)
                 ) {
@@ -277,7 +299,7 @@ fun Screen14ProfileSettings(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -303,9 +325,9 @@ fun Screen14ProfileSettings(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .height(52.dp)
+                    .height(54.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onSignOutClick),
+                    .clickable { showSignOutConfirm = true },
                 shape = RoundedCornerShape(14.dp),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
@@ -323,7 +345,7 @@ fun Screen14ProfileSettings(
                     )
                 }
             }
-            Spacer(Modifier.height(56.dp).navigationBarsPadding())
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -408,7 +430,7 @@ private fun AboutDialog(
             }
         },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 AboutLine("Signed in as", session?.fullName ?: "Not signed in", t.rowTitle, t.meta, c)
                 if (!session?.email.isNullOrBlank()) {
                     AboutLine("Email", session?.email ?: "", t.rowTitle, t.meta, c)
@@ -461,13 +483,19 @@ private fun AboutLine(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
             style = metaStyle.copy(fontSize = 11.5.sp, color = c.textMuted),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(0.42f)
         )
-        Text(text = value, style = titleStyle.copy(fontSize = 12.5.sp, color = c.ink))
+        Text(
+            text = value,
+            style = titleStyle.copy(fontSize = 12.5.sp, color = c.ink),
+            modifier = Modifier.weight(0.58f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End
+        )
     }
 }

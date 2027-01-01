@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -93,7 +96,7 @@ fun Screen23TagPlace(
     }
     val sheetHeight = with(density) { sheetHeightPx.toDp() }
 
-    Box(modifier = Modifier.fillMaxSize().background(c.mapBackground)) {
+    Box(modifier = Modifier.fillMaxSize().background(c.mapBackground).safeTopInset()) {
         FieldMap(
             modifier = Modifier.fillMaxSize(),
             points = points,
@@ -103,9 +106,7 @@ fun Screen23TagPlace(
             showMarkers = false,
             bottomInset = sheetHeight,
             onCentreChanged = { lat, lon ->
-                if (fix != null) {
-                    centre = lat to lon
-                }
+                centre = lat to lon
             },
             overlayContent = {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -162,7 +163,7 @@ fun Screen23TagPlace(
                     // status bar clock.
                     Text(
                         text = "OpenFreeMap · OpenStreetMap contributors",
-                        style = t.meta.copy(fontSize = 8.5.sp, color = c.textFaint),
+                        style = t.meta.copy(fontSize = 10.sp, color = c.textFaint),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .offset(y = -sheetHeight)
@@ -181,14 +182,14 @@ fun Screen23TagPlace(
                     .fillMaxWidth()
                     .imePadding()
                     .onSizeChanged { sheetHeightPx = it.height },
-                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                shape = RoundedCornerShape(topStart = FieldWorkTheme.radii.sheet, topEnd = FieldWorkTheme.radii.sheet),
                 color = c.surface
             ) {
                 Column(
                     modifier = Modifier
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
-                        .padding(top = 14.dp)
-                        .navigationBarsPadding()
+                        .padding(top = 14.dp, bottom = 12.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Box(
@@ -196,7 +197,7 @@ fun Screen23TagPlace(
                                 .width(38.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(c.divider)
+                                .background(c.sheetHandle)
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -246,7 +247,7 @@ fun Screen23TagPlace(
                                 onValueChange = { name = it },
                                 singleLine = true,
                                 textStyle = t.rowTitle.copy(color = c.ink),
-                                cursorBrush = androidx.compose.ui.graphics.SolidColor(c.navActive),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
                                 modifier = Modifier.fillMaxWidth(),
                                 decorationBox = { inner ->
                                     if (name.isEmpty()) {
@@ -275,17 +276,18 @@ fun Screen23TagPlace(
                     }
 
                     Spacer(Modifier.height(18.dp))
+                    val canSave = name.isNotBlank() && centre != null
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable {
+                            .clickable(enabled = canSave) {
                                 val c0 = centre
-                                if (c0 != null) onSave(name, c0.first, c0.second, types[typeIdx])
+                                if (c0 != null) onSave(name.trim(), c0.first, c0.second, types[typeIdx])
                             },
                         shape = RoundedCornerShape(16.dp),
-                        color = c.accent
+                        color = if (canSave) c.accent else c.surfaceVariant
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize(),
@@ -294,7 +296,10 @@ fun Screen23TagPlace(
                         ) {
                             Text(
                                 text = "Save place",
-                                style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.onAccent)
+                                style = t.rowTitle.copy(
+                                    fontWeight = FontWeight(700),
+                                    color = if (canSave) c.onAccent else c.textFaint
+                                )
                             )
                         }
                     }
@@ -353,8 +358,8 @@ private fun coordinateLine(
 private fun TypeChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
-    val selectedBg = if (c.isDark) Color(0xFF2C4A64) else Color(0xFFB8DDFA)
-    val selectedInk = if (c.isDark) Color(0xFFBFE1FA) else Color(0xFF0E4467)
+    val selectedBg = c.tileSky
+    val selectedInk = c.onTileSky
     Row(
         modifier = Modifier
             .height(32.dp)

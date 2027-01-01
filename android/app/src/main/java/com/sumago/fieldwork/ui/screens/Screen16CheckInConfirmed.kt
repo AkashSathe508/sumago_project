@@ -6,11 +6,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.sumago.fieldwork.ui.components.safeTopInset
@@ -185,11 +188,13 @@ fun Screen16CheckInConfirmed(
 
         Spacer(Modifier.height(80.dp))          // meta -> pill row
 
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (distanceLabel != null) {
                 InfoPill(icon = AppIcons.MapPin, text = distanceLabel)
@@ -202,8 +207,10 @@ fun Screen16CheckInConfirmed(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            shape = RoundedCornerShape(8.dp),
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = nextPlanItem != null, onClick = onReviewPlan),
+            shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
             color = c.surface,
             border = androidx.compose.foundation.BorderStroke(1.dp, c.border)
         ) {
@@ -227,13 +234,13 @@ fun Screen16CheckInConfirmed(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(11.dp))
-                                .background(c.tileMint),
+                                .background(if (nextPlanItem.status.equals("Done", true)) c.tileMint else c.tileSky),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = AppIcons.Check,
+                                imageVector = if (nextPlanItem.status.equals("Done", true)) AppIcons.Check else AppIcons.Clock,
                                 contentDescription = null,
-                                tint = c.onTileMint,
+                                tint = if (nextPlanItem.status.equals("Done", true)) c.onTileMint else c.onTileSky,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -273,14 +280,13 @@ fun Screen16CheckInConfirmed(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 21.dp, end = 21.dp, bottom = 34.dp)
+                .navigationBarsPadding()
+                .padding(start = 21.dp, end = 21.dp, bottom = 24.dp)
         ) {
             PrimaryButton(
                 text = "Done",
                 onClick = onStartDay,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
@@ -308,7 +314,9 @@ private fun InfoPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text
         Spacer(Modifier.width(6.dp))
         Text(
             text = text,
-            style = t.meta.copy(fontSize = 11.sp, color = c.textSecondary)
+            style = t.meta.copy(fontSize = 11.sp, color = c.textSecondary),
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

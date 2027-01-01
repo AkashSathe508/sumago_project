@@ -85,6 +85,8 @@ fun Screen02HomeToday(
     onPlanItemClick: () -> Unit,
     isLoading: Boolean = false,
     locationPermissionRevoked: Boolean = false,
+    deviceLocationOff: Boolean = false,
+    onOpenLocationSettings: () -> Unit = {},
     headerSubtitle: String? = null,
     checkInLabel: String = "Not checked in",
     siteLabel: String? = null,
@@ -154,6 +156,17 @@ fun Screen02HomeToday(
                     .padding(horizontal = sp.screenHorizontal)
                     .padding(bottom = sp.sibling)
             )
+        } else if (deviceLocationOff) {
+            SumagoAlert(
+                variant = SumagoAlertVariant.Warning,
+                title = "GPS is off",
+                body = "Turn on location to check in and update site distance.",
+                actionLabel = "Settings",
+                onActionClick = onOpenLocationSettings,
+                modifier = Modifier
+                    .padding(horizontal = sp.screenHorizontal)
+                    .padding(bottom = sp.sibling)
+            )
         }
 
         // Group 1: Hero check-in card
@@ -204,10 +217,10 @@ fun Screen02HomeToday(
                             .sumagoPressScale(checkInInteraction, pressedScale = 0.94f)
                             .clip(CircleShape)
                             .clickable(
+                                enabled = !dayComplete,
                                 interactionSource = checkInInteraction,
                                 indication = null,
                                 onClick = when {
-                                    dayComplete -> ({})
                                     isCheckedIn -> onCheckOutClick
                                     !locationAvailable -> onLocationUnavailable
                                     else -> onCheckInClick
@@ -241,20 +254,25 @@ fun Screen02HomeToday(
                             modifier = Modifier
                                 .size(94.dp)
                                 .clip(CircleShape)
-                                .background(c.primary),
+                                .background(if (dayComplete) c.surfaceVariant else c.primary),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    imageVector = if (isCheckedIn) AppIcons.Clock else AppIcons.Camera,
+                                    imageVector = when {
+                                        dayComplete -> AppIcons.Check
+                                        isCheckedIn -> AppIcons.Clock
+                                        else -> AppIcons.Camera
+                                    },
                                     contentDescription = if (dayComplete) "Day complete" else if (isCheckedIn) "Check out" else "Check in",
-                                    tint = c.onPrimary,
+                                    tint = if (dayComplete) c.textMuted else c.onPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = if (dayComplete) "Done" else if (isCheckedIn) "Check out" else "Check in",
-                                    style = t.chip.copy(color = c.onPrimary)
+                                    style = t.chip.copy(color = if (dayComplete) c.textMuted else c.onPrimary),
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -267,7 +285,7 @@ fun Screen02HomeToday(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(12.dp)
+                        .height(18.dp)
                 ) {
                     val cy = size.height / 2f
                     drawLine(
@@ -337,16 +355,16 @@ fun Screen02HomeToday(
         ) {
             val gap = sp.sibling
             val tileW = (maxWidth - gap - gap) / 3
-            val captionW = tileW - 24.dp - 34.dp
+            val captionW = (tileW - 22.dp - 34.dp - 4.dp).coerceAtLeast(16.dp)
             val base = 10.5.sp
             val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-            val probeStyle = androidx.compose.ui.text.TextStyle(fontSize = base)
-            val availPx = with(androidx.compose.ui.platform.LocalDensity.current) { captionW.toPx() }
+            val probeStyle = t.tileFoot.copy(fontSize = base)
+            val availPx = with(androidx.compose.ui.platform.LocalDensity.current) { captionW.toPx() }.coerceAtLeast(1f)
             // One caption size for all three tiles, from the longest caption, so the row reads as a set.
-            val widest = listOf("today", weekDaysLabel ?: "", "this month").maxOf { c ->
-                measurer.measure(text = c, style = probeStyle, maxLines = 1, softWrap = false).size.width
+            val widest = listOf("today", (weekDaysLabel ?: "") + if (teamScope && !weekDaysLabel.isNullOrBlank()) " team" else "", if (teamScope) "team, this month" else "this month").maxOf { cap ->
+                if (cap.isBlank()) 0 else measurer.measure(text = cap, style = probeStyle, maxLines = 1, softWrap = false).size.width
             }
-            val captionSize = if (widest <= availPx || widest == 0) base else (base.value * (availPx / widest)).sp
+            val captionSize = if (widest <= availPx || widest == 0) base else (base.value * (availPx / widest)).coerceAtLeast(8f).sp
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(gap)
@@ -459,7 +477,8 @@ fun Screen02HomeToday(
                                     fontWeight = if (isNext) androidx.compose.ui.text.font.FontWeight.W600
                                     else androidx.compose.ui.text.font.FontWeight.W400
                                 ),
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                             if (item.timeLabel.isNotBlank()) {
                                 Spacer(Modifier.height(4.dp))
@@ -526,9 +545,9 @@ private fun HomeStatTile(
     Surface(
         modifier = modifier
             .heightIn(min = (78 * fontScale).dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(FieldWorkTheme.radii.md))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(FieldWorkTheme.radii.md),
         color = bg
     ) {
         Column(
@@ -557,10 +576,9 @@ private fun HomeStatTile(
                     if (caption.isNotBlank()) {
                         Text(
                             text = caption,
-                            style = t.tileFoot.copy(color = fg.copy(alpha = 0.66f), fontSize = captionSize, lineHeight = 15.sp),
-                            maxLines = 2,
-                            softWrap = true,
-
+                            style = t.tileFoot.copy(color = fg.copy(alpha = 0.66f), fontSize = captionSize, lineHeight = 14.sp),
+                            maxLines = if (caption.contains(",")) 2 else 1,
+                            softWrap = caption.contains(","),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -601,12 +619,10 @@ private fun StatGlyphMark(glyph: String, glyphBars: List<Float>, ring: Float?, f
                 )
             }
         } else {
-            // No series, no mark. Drawing the baseline alone is what read as a stray line.
-            if (glyphBars.isEmpty() || glyphBars.all { it <= 0f }) return@Canvas
+            val bars = glyphBars.take(7)
+            if (bars.isEmpty() || bars.all { it <= 0f }) return@Canvas
             val gap = 2f.dp.toPx()
-            // Seven bars have to fit the 22dp mark, so the width comes from the canvas, not a
-            // constant that overflowed it and pushed the only tall bar against the right edge.
-            val barW = ((size.width - gap * (glyphBars.size - 1)) / glyphBars.size).coerceAtLeast(1f)
+            val barW = ((size.width - gap * (bars.size - 1)) / bars.size).coerceAtLeast(1f)
             val bottom = size.height
             drawLine(
                 color = fg.copy(alpha = 0.22f),
@@ -614,7 +630,7 @@ private fun StatGlyphMark(glyph: String, glyphBars: List<Float>, ring: Float?, f
                 end = androidx.compose.ui.geometry.Offset(size.width, bottom - 0.5.dp.toPx()),
                 strokeWidth = 1.dp.toPx()
             )
-            glyphBars.take(7).forEachIndexed { i, v ->
+            bars.forEachIndexed { i, v ->
                 // A zero day still gets a visible stub, so the mark reads as seven days.
                 val bh = ((size.height - 1.dp.toPx()) * v.coerceIn(0f, 1f))
                     .coerceAtLeast(1.5.dp.toPx())

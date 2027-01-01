@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.sumago.fieldwork.ui.components.safeTopInset
@@ -89,6 +90,13 @@ fun Screen26ReviewQueue(
     onFilterClick: () -> Unit = {}
 ) {
     var firstLoadDone by remember { mutableStateOf(false) }
+    var filterIdx by remember { mutableStateOf(0) } // 0 = All, 1 = Submitted, 2 = Returned
+    val filterLabels = listOf("All", "Submitted", "Returned")
+    val filteredQueue = when (filterIdx) {
+        1 -> queue.filter { it.status.equals("Submitted", true) }
+        2 -> queue.filter { it.status.equals("Returned", true) }
+        else -> queue
+    }
     LaunchedEffect(queue.isNotEmpty()) {
         if (queue.isNotEmpty()) {
             kotlinx.coroutines.delay(420)
@@ -106,11 +114,18 @@ fun Screen26ReviewQueue(
     ) {
         ScreenHeader(
             title = "Review queue",
-            subtitle = "${queue.size} ${if (queue.size == 1) "submission" else "submissions"} waiting",
+            subtitle = if (filterIdx == 0) {
+                "${queue.size} ${if (queue.size == 1) "submission" else "submissions"} waiting"
+            } else {
+                "${filteredQueue.size} ${filterLabels[filterIdx].lowercase()}"
+            },
             showBell = false,
             showFilterInsteadOfBell = true,
             avatarInitials = avatarInitials,
-            onFilterClick = onFilterClick,
+            onFilterClick = {
+                filterIdx = (filterIdx + 1) % filterLabels.size
+                onFilterClick()
+            },
             onAvatarClick = onAvatarClick
         )
 
@@ -121,16 +136,21 @@ fun Screen26ReviewQueue(
         ) {
             Spacer(Modifier.height(20.dp))      // header -> first row
 
-            if (queue.isEmpty()) {
+            if (isLoading && queue.isEmpty()) {
                 Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                EmptyStateCard(
-                    title = "",
-                    subtitle = emptySubtitle ?: "Submissions from your team appear here.",
-                    icon = AppIcons.ListCheck
-                )
+                    com.sumago.fieldwork.ui.components.SkeletonCardList(count = 3)
+                }
+            } else if (filteredQueue.isEmpty()) {
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    EmptyStateCard(
+                        title = "",
+                        subtitle = if (filterIdx != 0) "No ${filterLabels[filterIdx].lowercase()} submissions."
+                        else emptySubtitle ?: "Submissions from your team appear here.",
+                        icon = AppIcons.ListCheck
+                    )
                 }
             } else {
-                queue.forEachIndexed { idx, row ->
+                filteredQueue.forEachIndexed { idx, row ->
                     // Item 2: one stagger on first load. Item 15: an unreviewed row is the salient
                     // one - 2dp accent bar, name at 600 weight, 4 percent tint.
                     QueueRow(
@@ -139,7 +159,7 @@ fun Screen26ReviewQueue(
                         salient = idx == 0,
                         modifier = Modifier.staggerIn(idx, animate = !firstLoadDone)
                     )
-                    if (idx < queue.lastIndex) Spacer(Modifier.height(12.dp))  // row -> row
+                    if (idx < filteredQueue.lastIndex) Spacer(Modifier.height(12.dp))  // row -> row
                 }
             }
 
@@ -203,9 +223,9 @@ private fun QueueRow(
             .fillMaxWidth()
             .then(modifier)
             .padding(horizontal = 20.dp)
-            .height(86.dp)
+            .heightIn(min = 86.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
         color = if (salient) c.accent.copy(alpha = 0.04f).compositeOver(c.surface) else c.surface,
         border = BorderStroke(1.dp, c.border)
     ) {
@@ -279,9 +299,9 @@ private fun ReviewedRow(row: ReviewQueueRowUi, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .height(86.dp)
+            .heightIn(min = 80.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
         color = c.surface,
         border = BorderStroke(1.dp, c.border)
     ) {
@@ -346,7 +366,7 @@ private fun InfoNote(text: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
         color = c.surface,
         border = BorderStroke(1.dp, c.border)
     ) {

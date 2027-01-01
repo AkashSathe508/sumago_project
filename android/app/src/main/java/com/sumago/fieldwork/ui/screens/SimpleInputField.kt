@@ -21,39 +21,78 @@ import com.sumago.fieldwork.ui.theme.FieldWorkTheme
  * Plain single-line input for the add-plan-item and field-meeting forms. Screens in this package
  * call it unqualified, so it lives here as well as in ui.components.
  */
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.VisualTransformation
+
 @Composable
 fun SimpleInputField(
     value: String,
     onValueChange: (String) -> Unit,
     hint: String = "",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
-    Box(
+    var focused by remember { mutableStateOf(false) }
+    val borderColor = when {
+        isError -> c.error
+        focused -> c.accent
+        else -> c.controlBorder
+    }
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(c.surface)
-            .border(1.dp, c.border, RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.CenterStart
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(FieldWorkTheme.radii.iconButton))
+            .background(if (enabled) c.surface else c.surfaceVariant)
+            .border(if (focused || isError) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(FieldWorkTheme.radii.iconButton))
+            .padding(start = 14.dp, end = if (trailing != null) 2.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        androidx.compose.foundation.text.BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = t.rowTitle.copy(color = c.ink),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(c.navActive),
-            modifier = Modifier.fillMaxWidth(),
-            decorationBox = { inner ->
-                if (value.isEmpty() && hint.isNotEmpty()) {
-                    Text(hint, style = t.rowTitle.copy(color = c.textFaint))
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            androidx.compose.foundation.text.BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                singleLine = true,
+                textStyle = t.rowTitle.copy(color = if (enabled) c.ink else c.textMuted),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+                visualTransformation = visualTransformation,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused },
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty() && hint.isNotEmpty()) {
+                            Text(hint, style = t.rowTitle.copy(color = c.textFaint))
+                        }
+                        inner()
+                    }
                 }
-                inner()
-            }
-        )
+            )
+        }
+        if (trailing != null) {
+            trailing()
+        }
     }
 }
 

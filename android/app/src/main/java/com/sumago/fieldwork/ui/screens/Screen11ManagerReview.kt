@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.ui.components.AppIcons
 import com.sumago.fieldwork.ui.components.ChipTone
 import com.sumago.fieldwork.ui.components.StatusChip
+import com.sumago.fieldwork.ui.components.workLogStatusTone
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
 /** One work log inside a manager review. UI model only. */
@@ -82,7 +84,9 @@ fun Screen11ManagerReview(
     reviewNote: String? = null,
     reviewedAtLabel: String? = null
 ) {
-    val noteState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    val noteKey = logs.firstOrNull()?.id ?: "$personName|$workDateLabel|$submissionIndex"
+    val noteState = androidx.compose.runtime.remember(noteKey) { androidx.compose.runtime.mutableStateOf("") }
+    val returnErrorState = androidx.compose.runtime.remember(noteKey) { androidx.compose.runtime.mutableStateOf(false) }
     val note = noteState.value
     val reviewed = status.equals("Approved", true) || status.equals("Returned", true)
     val c = FieldWorkTheme.colors
@@ -100,7 +104,7 @@ fun Screen11ManagerReview(
             .fillMaxSize()
             .background(c.background)
             .safeTopInset()
-            .navigationBarsPadding()
+            .imePadding()
     ) {
         Row(
             modifier = Modifier
@@ -111,7 +115,7 @@ fun Screen11ManagerReview(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(c.surface)
                     .border(1.dp, c.border, CircleShape)
@@ -138,7 +142,7 @@ fun Screen11ManagerReview(
                     style = t.meta.copy(fontSize = 11.5.sp, color = c.textMuted)
                 )
             }
-            StatusChip(text = status, tone = ChipTone.Sky)
+            StatusChip(text = status, tone = workLogStatusTone(status))
         }
 
         Column(
@@ -151,7 +155,7 @@ fun Screen11ManagerReview(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -259,7 +263,6 @@ fun Screen11ManagerReview(
                                 Spacer(Modifier.height(10.dp))
                             }
                             if (log.body.isNotBlank()) {
-                                Spacer(Modifier.height(10.dp))
                                 Text(
                                     text = log.body,
                                     style = t.body.copy(fontSize = 14.sp, lineHeight = 20.sp, color = c.textSecondary)
@@ -285,20 +288,18 @@ fun Screen11ManagerReview(
                                         )
                                     }
                                     if (log.photoCount > 3) {
-                                        if (log.photoCount > 3) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(58.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(c.surface)
-                                                    .border(1.dp, c.border, RoundedCornerShape(8.dp)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = "+${log.photoCount - 3}",
-                                                    style = t.rowTitle.copy(color = c.textMuted)
-                                                )
-                                            }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(58.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(c.surface)
+                                                .border(1.dp, c.border, RoundedCornerShape(8.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "+${log.photoCount - 3}",
+                                                style = t.rowTitle.copy(color = c.textMuted)
+                                            )
                                         }
                                     }
                                 }
@@ -341,12 +342,23 @@ fun Screen11ManagerReview(
                     }
                     androidx.compose.foundation.text.BasicTextField(
                         value = note,
-                        onValueChange = { noteState.value = it },
+                        onValueChange = {
+                            noteState.value = it
+                            if (returnErrorState.value && it.isNotBlank()) returnErrorState.value = false
+                        },
                         textStyle = t.body.copy(fontSize = 14.sp, color = c.ink),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
+            }
+            if (returnErrorState.value) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Add a note explaining what needs changing before returning.",
+                    style = t.meta.copy(fontSize = 11.sp, color = c.dangerText),
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
             }
 
             Spacer(Modifier.height(24.dp))
@@ -359,11 +371,11 @@ fun Screen11ManagerReview(
                     .fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 28.dp)
             ) {
+                Text(
+                    text = if (status.equals("Returned", true)) "Returned by the manager" else "Approved by the manager",
+                    style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.ink)
+                )
                 if (!reviewNote.isNullOrBlank()) {
-                    Text(
-                        text = if (status.equals("Returned", true)) "Returned by the manager" else "Approved by the manager",
-                        style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.ink)
-                    )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = reviewNote,
@@ -382,15 +394,21 @@ fun Screen11ManagerReview(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp)
+                    .height(54.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable { onReturn(note) },
+                    .clickable {
+                        if (note.isBlank()) {
+                            returnErrorState.value = true
+                        } else {
+                            onReturn(note.trim())
+                        }
+                    },
                 shape = RoundedCornerShape(16.dp),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
@@ -416,9 +434,9 @@ fun Screen11ManagerReview(
             Surface(
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp)
+                    .height(54.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable { onApprove(note) },
+                    .clickable { onApprove(note.trim()) },
                 shape = RoundedCornerShape(16.dp),
                 color = c.accent
             ) {
@@ -443,6 +461,6 @@ fun Screen11ManagerReview(
         }
         }
 
-        Spacer(Modifier.height(80.dp))      // nav bar clearance
+        Spacer(Modifier.height(12.dp))
     }
 }

@@ -40,12 +40,14 @@ import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 fun Screen09LiveLocationMyDay(
     checkInTime: String?,
     siteName: String?,
+    checkOutTime: String? = null,
     siteLat: Double? = null,
     siteLon: Double? = null,
     onBack: () -> Unit
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+    val trackingActive = checkInTime != null && checkOutTime == null
 
     Box(modifier = Modifier.fillMaxSize().background(c.mapBackground)) {
         // The day's map. With no recorded points yet it still draws the real map, centred on the
@@ -81,7 +83,7 @@ fun Screen09LiveLocationMyDay(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(if (c.isDark) c.surfaceVariant else c.surface)
                         .border(1.dp, if (c.isDark) c.textFaint else c.border, CircleShape)
@@ -103,11 +105,15 @@ fun Screen09LiveLocationMyDay(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(c.successText)
+                            .background(if (trackingActive) c.successText else c.textFaint)
                     )
                     Spacer(Modifier.width(7.dp))
                     Text(
-                        text = if (checkInTime != null) "Tracking on · since $checkInTime" else "Tracking off",
+                        text = when {
+                            trackingActive -> "Tracking on · since $checkInTime"
+                            checkOutTime != null -> "Tracking off · checked out $checkOutTime"
+                            else -> "Tracking off"
+                        },
                         style = t.meta.copy(fontSize = 11.sp, color = c.textSecondary)
                     )
                 }
@@ -117,14 +123,16 @@ fun Screen09LiveLocationMyDay(
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                shape = RoundedCornerShape(
+                    topStart = FieldWorkTheme.radii.sheet,
+                    topEnd = FieldWorkTheme.radii.sheet
+                ),
                 color = c.surface
             ) {
                 Column(
                     modifier = Modifier
                         .padding(horizontal = 20.dp)
-                        .padding(top = 14.dp)
-                        .navigationBarsPadding()
+                        .padding(top = 14.dp, bottom = 10.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Box(
@@ -132,7 +140,7 @@ fun Screen09LiveLocationMyDay(
                                 .width(38.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(c.divider)
+                                .background(c.sheetHandle)
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -143,15 +151,22 @@ fun Screen09LiveLocationMyDay(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = if (checkInTime != null) "$checkInTime – now" else "—",
+                            text = when {
+                                trackingActive -> "$checkInTime – now"
+                                checkInTime != null && checkOutTime != null -> "$checkInTime – $checkOutTime"
+                                else -> "—"
+                            },
                             style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
                         )
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                        MiniStat("Distance", "—")
-                        MiniStat("Places", "0")
-                        MiniStat("Next point", "—")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        MiniStat("Distance", "—", Modifier.weight(1f))
+                        MiniStat("Places", "0", Modifier.weight(1f))
+                        MiniStat("Next point", "—", Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(16.dp))
                     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(c.divider))
@@ -176,15 +191,16 @@ fun Screen09LiveLocationMyDay(
 }
 
 @Composable
-private fun MiniStat(label: String, value: String) {
+private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
-    Column {
-        Text(label, style = t.meta.copy(fontSize = 10.5.sp, color = c.textMuted))
+    Column(modifier = modifier) {
+        Text(label, style = t.meta.copy(fontSize = 10.5.sp, color = c.textMuted), maxLines = 1)
         Spacer(Modifier.height(3.dp))
         Text(
             text = value,
-            style = t.rowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(700), color = c.ink)
+            style = t.rowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(700), color = c.ink),
+            maxLines = 1
         )
     }
 }

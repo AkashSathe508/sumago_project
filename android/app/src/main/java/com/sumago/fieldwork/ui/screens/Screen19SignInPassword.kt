@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import com.sumago.fieldwork.ui.components.safeTopInset
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,6 +55,7 @@ fun Screen19SignInPassword(
     val c = FieldWorkTheme.colors
     val sp = FieldWorkTheme.spacing
     val t = FieldWorkTheme.type
+    val view = androidx.compose.ui.platform.LocalView.current
 
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -69,6 +72,7 @@ fun Screen19SignInPassword(
             .safeTopInset()
             .navigationBarsPadding()
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = sp.screenHorizontal)
     ) {
         Spacer(Modifier.height(24.dp))
@@ -107,7 +111,10 @@ fun Screen19SignInPassword(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clickable { reveal = !reveal },
+                        .clickable {
+                            com.sumago.fieldwork.ui.components.SumagoHaptics.toggle(view, !reveal)
+                            reveal = !reveal
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     // An eye, not a person: open eye while the field is masked (tap to reveal),
@@ -151,8 +158,9 @@ fun Screen19SignInPassword(
         Spacer(Modifier.height(sp.tight))
 
         PrimaryButton(
-            text = if (busy) "Signing in" else "Sign in",
-            enabled = !busy,
+            text = "Sign in",
+            enabled = email.isNotBlank() && password.isNotBlank() && !busy,
+            loading = busy,
             onClick = {
                 if (!busy) {
                     scope.launch {
@@ -162,7 +170,10 @@ fun Screen19SignInPassword(
                             Session.signIn(email, password)
                         }
                         if (ok) {
+                            com.sumago.fieldwork.ui.components.SumagoHaptics.confirm(view)
                             onSignIn()
+                        } else {
+                            com.sumago.fieldwork.ui.components.SumagoHaptics.reject(view)
                         }
                     }
                 }

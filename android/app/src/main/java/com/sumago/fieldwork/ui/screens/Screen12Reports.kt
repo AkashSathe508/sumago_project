@@ -73,6 +73,8 @@ fun Screen12Reports(
     onAvatarClick: () -> Unit,
     onExportClick: () -> Unit,
     rows: List<ReportRowUi> = emptyList(),
+    workRows: List<ReportRowUi> = emptyList(),
+    hoursRows: List<ReportRowUi> = emptyList(),
     rangeLabel: String? = null,
     peopleCount: Int = 0,
     hoursLabel: String? = null,
@@ -83,6 +85,11 @@ fun Screen12Reports(
     val t = FieldWorkTheme.type
     var tab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Attendance", "Work", "Hours")
+    val activeRows = when (tab) {
+        1 -> workRows
+        2 -> hoursRows
+        else -> rows
+    }
 
     Column(
         modifier = Modifier
@@ -106,34 +113,12 @@ fun Screen12Reports(
                 .verticalScroll(rememberScrollState())
         ) {
             Spacer(Modifier.height(20.dp))      // header -> segmented
-            // segmented control, 46 dp like the mockup
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = c.surfaceVariant,
-                border = BorderStroke(1.dp, c.controlBorder)
-            ) {
-                Row(modifier = Modifier.fillMaxWidth().padding(5.dp)) {
-                    tabs.forEachIndexed { idx, label ->
-                        val selected = idx == tab
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 36.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) c.surface else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable { tab = idx },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = t.support.copy(color = if (selected) c.ink else c.textMuted)
-                            )
-                        }
-                    }
-                }
+            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                com.sumago.fieldwork.ui.components.SegmentedControl(
+                    options = tabs,
+                    selectedIndex = tab,
+                    onSelect = { tab = it }
+                )
             }
 
             Spacer(Modifier.height(14.dp))      // segmented -> chips
@@ -146,19 +131,18 @@ fun Screen12Reports(
                 FilterChip(
                     text = rangeLabel ?: "Date range",
                     icon = AppIcons.Calendar,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.3f),
                     onClick = onRangeClick
                 )
                 FilterChip(
-                    text = "All employees",
+                    text = "All",
                     trailingChevron = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(0.7f),
                     onClick = onFilterClick
                 )
             }
 
-            Spacer(Modifier.height(16.dp))      // chips -> BY EMPLOYEE
-            Spacer(Modifier.height(24.dp))      // team card -> BY EMPLOYEE
+            Spacer(Modifier.height(20.dp))      // chips -> BY EMPLOYEE
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,7 +150,11 @@ fun Screen12Reports(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "BY EMPLOYEE",
+                    text = when (tab) {
+                        1 -> "WORK LOGS"
+                        2 -> "DAILY HOURS"
+                        else -> "ATTENDANCE"
+                    },
                     style = t.meta.copy(
                         fontSize = 10.sp,
                         letterSpacing = 0.08.em,
@@ -176,7 +164,11 @@ fun Screen12Reports(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "hours · %",
+                    text = when (tab) {
+                        1 -> if (activeRows.size == 1) "1 log" else "${activeRows.size} logs"
+                        2 -> "hours"
+                        else -> "hours · %"
+                    },
                     style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
                 )
             }
@@ -186,11 +178,11 @@ fun Screen12Reports(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
-                if (rows.isEmpty()) {
+                if (activeRows.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -203,7 +195,7 @@ fun Screen12Reports(
                     }
                 } else {
                     Column(modifier = Modifier.padding(horizontal = 18.dp)) {
-                        rows.forEachIndexed { idx, row ->
+                        activeRows.forEachIndexed { idx, row ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -224,11 +216,11 @@ fun Screen12Reports(
                                     )
                                 }
                                 Text(
-                                    text = "${row.percent}%",
+                                    text = if (tab == 1) "" else "${row.percent}%",
                                     style = t.rowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(700), color = c.ink)
                                 )
                             }
-                            if (idx < rows.lastIndex) {
+                            if (idx < activeRows.lastIndex) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -242,40 +234,12 @@ fun Screen12Reports(
             }
 
             Spacer(Modifier.height(18.dp))      // rows -> export
-            Box(modifier = Modifier.padding(horizontal = 21.dp)) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onExportClick),
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (rows.isEmpty()) c.surfaceVariant else c.accent
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(
-                                com.sumago.fieldwork.R.drawable.ic_excel
-                            ),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "Export to Excel",
-                            style = t.rowTitle.copy(
-                                fontWeight = FontWeight(700),
-                                color = if (rows.isEmpty()) c.textMuted else c.onAccent
-                            ),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
+            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                com.sumago.fieldwork.ui.components.PrimaryButton(
+                    text = "Export to Excel",
+                    enabled = activeRows.isNotEmpty(),
+                    onClick = onExportClick
+                )
             }
 
             Spacer(Modifier.height(18.dp))      // export -> footnote
@@ -302,7 +266,7 @@ private fun FilterChip(
     val t = FieldWorkTheme.type
     Row(
         modifier = modifier
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(c.surface)
             .border(1.dp, c.border, RoundedCornerShape(14.dp))
@@ -312,9 +276,11 @@ private fun FilterChip(
     ) {
         Text(
             text = text,
-            style = t.rowTitle.copy(color = c.ink),
+            style = t.rowTitle.copy(color = c.ink, fontSize = 14.5.sp),
             modifier = Modifier.weight(1f),
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
         if (icon != null) {
             Icon(

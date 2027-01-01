@@ -64,7 +64,8 @@ data class WorkLogEntryUi(
     val footerRight: String? = null,  // "Vaibhav approved 12:20"
     val reviewerNote: String? = null, // returned reason
     val reviewerName: String? = null,
-    val reviewerTime: String? = null
+    val reviewerTime: String? = null,
+    val workDate: String? = null
 )
 
 /**
@@ -94,41 +95,6 @@ data class WorkLogEntryUi(
  * field_work_logs read lands. Names are generic on purpose: the mockup's reviewer name is not
  * carried over.
  */
-private const val SHOW_MEASUREMENT_FIXTURES = false
-
-private val MEASUREMENT_FIXTURES = listOf(
-    WorkLogEntryUi(
-        id = "fixture-1",
-        title = "Site measurement, Block B",
-        status = "Approved",
-        timeRange = "09:40 – 10:12",
-        place = "Satpur MIDC",
-        body = "Measured slab area on floor 2, checked shuttering levels with the site engineer. Two columns need re-alignment before the pour.",
-        photoCount = 6,
-        footerLeft = "Linked to plan · 0.6 h",
-        footerRight = "Manager approved 12:20"
-    ),
-    WorkLogEntryUi(
-        id = "fixture-2",
-        title = "Material check",
-        status = "Submitted",
-        timeRange = "12:05 – 13:10",
-        place = "Ambad Link Rd",
-        body = "40 cement bags and 12 steel bundles counted."
-    ),
-    WorkLogEntryUi(
-        id = "fixture-3",
-        title = "Client walkthrough",
-        status = "Returned",
-        timeRange = "16:20 – 17:05",
-        place = "Gangapur Rd",
-        body = "",
-        reviewerNote = "Add the client's name and the two changes they asked for.",
-        reviewerName = "Manager",
-        reviewerTime = "17:32"
-    )
-)
-
 private fun todayLabel(): String {
     val cal = java.util.Calendar.getInstance()
     val day = cal.get(java.util.Calendar.DAY_OF_MONTH).toString()
@@ -186,12 +152,22 @@ fun Screen06WorkLogList(
     entries: List<WorkLogEntryUi> = emptyList()
 ) {
     val c = FieldWorkTheme.colors
-    var segIdx by remember { mutableIntStateOf(0) }
-    // FIXTURE branch: remove with SHOW_MEASUREMENT_FIXTURES once the work-log read exists.
-    val shown = if (entries.isEmpty() && SHOW_MEASUREMENT_FIXTURES) MEASUREMENT_FIXTURES else entries
+    var segIdx by remember { mutableIntStateOf(2) }
+    val todayKey = java.time.LocalDate.now().toString()
+    val weekStart = java.time.LocalDate.now().minusDays(6).toString()
+    val shown = when (segIdx) {
+        0 -> entries.filter { it.workDate == todayKey }
+        1 -> entries.filter { it.workDate != null && it.workDate >= weekStart }
+        else -> entries
+    }
 
+    val rangeTitle = when (segIdx) {
+        0 -> workDate ?: todayLabel()
+        1 -> "Last 7 days"
+        else -> "All entries"
+    }
     val subtitle = listOfNotNull(
-        workDate ?: todayLabel(),
+        rangeTitle,
         "${shown.size} ${if (shown.size == 1) "entry" else "entries"}"
     ).joinToString(" · ")
 
@@ -213,7 +189,11 @@ fun Screen06WorkLogList(
 
         Spacer(Modifier.height(4.dp))           // header -> segmented control (header carries its own 17 dp bottom padding)
         Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-            WorkLogSegmented(selectedIndex = segIdx, onSelect = { segIdx = it })
+            SegmentedControl(
+                options = listOf("Today", "Week", "All"),
+                selectedIndex = segIdx,
+                onSelect = { segIdx = it }
+            )
         }
 
         Spacer(Modifier.height(15.dp))          // segmented control -> first card
@@ -228,7 +208,9 @@ fun Screen06WorkLogList(
                 ReviewQueueEntry(onClick = onReviewQueueClick)
                 Spacer(Modifier.height(22.dp))
             }
-            if (shown.isEmpty()) {
+            if (isLoading && shown.isEmpty()) {
+                com.sumago.fieldwork.ui.components.SkeletonCardList(count = 3)
+            } else if (shown.isEmpty()) {
                 EmptyStateCard(
                     title = "No work logs yet",
                     subtitle = "Submitted entries appear here.",
@@ -258,7 +240,7 @@ private fun WorkLogCard(entry: WorkLogEntryUi) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
     val noteColor = if (entry.status.equals("Returned", ignoreCase = true)) c.dangerText else c.textSecondary
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(FieldWorkTheme.radii.lg)
     val tone = workLogStatusTone(entry.status)
 
     Surface(
@@ -397,8 +379,9 @@ private fun ReviewQueueEntry(onClick: () -> Unit) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(FieldWorkTheme.radii.lg))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
         color = c.surface,
         border = BorderStroke(1.dp, c.border)
     ) {
@@ -427,6 +410,12 @@ private fun ReviewQueueEntry(onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Icon(
+                imageVector = AppIcons.ChevronRight,
+                contentDescription = null,
+                tint = c.textFaint,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }

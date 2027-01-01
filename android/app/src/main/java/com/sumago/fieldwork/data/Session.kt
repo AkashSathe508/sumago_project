@@ -194,12 +194,14 @@ object Session {
         }
     }
 
-    suspend fun signOut() {
+    suspend fun signOut(context: android.content.Context? = null) {
+        if (context != null) LocationTrackingService.stop(context)
         try {
             Supabase.client.auth.signOut()
         } catch (_: Throwable) {
             // clearing local state matters more than the server round trip
         }
+        FieldRepository.clear()
         current = null
         plans = emptyList()
         error = null
@@ -237,13 +239,18 @@ object Session {
     }
 
     private suspend fun loadPlans(workDate: String?): List<PlanRow> {
-        // Filter server-side: fetching the whole table and filtering in Kotlin made every
-        // refresh pull every plan row for every employee day.
+        val uid = Supabase.client.auth.currentUserOrNull()?.id ?: return emptyList()
         val raw = if (workDate == null) {
-            Supabase.client.postgrest["field_plan_items"].select().data
+            Supabase.client.postgrest["field_plan_items"].select {
+                filter { eq("employee_id", uid) }
+                limit(200)
+            }.data
         } else {
             Supabase.client.postgrest["field_plan_items"].select {
-                filter { eq("work_date", workDate) }
+                filter {
+                    eq("employee_id", uid)
+                    eq("work_date", workDate)
+                }
             }.data
         }
         val rows = JSONArray(raw)

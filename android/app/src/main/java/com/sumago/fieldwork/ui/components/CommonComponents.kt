@@ -43,7 +43,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,7 +79,7 @@ fun BrandHeader(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .size(44.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(if (c.isDark) androidx.compose.ui.graphics.Color(0xFFDCE3EA) else androidx.compose.ui.graphics.Color(0xFFB8DDFA)),
+                .background(if (c.isDark) c.surfaceVariant else c.tileSky),
             contentAlignment = Alignment.Center
         ) {
             androidx.compose.foundation.Image(
@@ -375,7 +380,7 @@ fun StatusChip(
         border = if (outlined) BorderStroke(1.dp, c.controlBorder) else null
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -390,7 +395,8 @@ fun StatusChip(
             Text(
                 text = text,
                 style = t.chip.copy(color = fg),
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -494,13 +500,15 @@ fun EmptyStateCard(
             if (title.isNotBlank()) {
                 Text(
                     text = title,
-                    style = t.rowTitle.copy(color = c.ink)
+                    style = t.rowTitle.copy(color = c.ink),
+                    textAlign = TextAlign.Center
                 )
             }
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = t.support.copy(color = c.textMuted)
+                    style = t.support.copy(color = c.textMuted),
+                    textAlign = TextAlign.Center
                 )
             }
             if (!actionText.isNullOrBlank() && onActionClick != null) {
@@ -579,11 +587,11 @@ fun PrimaryButton(
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+    val view = androidx.compose.ui.platform.LocalView.current
     val animationsOn = rememberAnimationsEnabled()
     val interactionSource = remember { MutableInteractionSource() }
 
-    // Item 6: the button becomes the spinner. Label out in 100ms, container eases to a 56dp
-    // circle over 200ms, a 16dp indicator fades in at 100ms. Reversing is the same path back.
+    val btnHeight = FieldWorkTheme.spacing.buttonHeight
     val collapsed by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (loading && animationsOn) 1f else 0f,
         animationSpec = androidx.compose.animation.core.tween(
@@ -602,28 +610,32 @@ fun PrimaryButton(
         animationSpec = androidx.compose.animation.core.tween(durationMillis = 100, delayMillis = 100),
         label = "spinnerAlpha"
     )
-    val fullWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 40.dp)
-    val width = androidx.compose.ui.unit.lerp(fullWidth, 56.dp, collapsed)
-    val corner = androidx.compose.ui.unit.lerp(FieldWorkTheme.radii.md, 28.dp, collapsed)
 
-    androidx.compose.foundation.layout.Row(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center
+        contentAlignment = Alignment.Center
     ) {
+        val fullWidth = maxWidth
+        val width = androidx.compose.ui.unit.lerp(fullWidth, btnHeight, collapsed)
+        val corner = androidx.compose.ui.unit.lerp(FieldWorkTheme.radii.md, btnHeight / 2f, collapsed)
+        val activeContainer = if (loading) c.accent else c.surfaceVariant
         Button(
-            onClick = onClick,
+            onClick = {
+                SumagoHaptics.click(view)
+                onClick()
+            },
             enabled = enabled && !loading,
             interactionSource = interactionSource,
             modifier = Modifier
                 .width(width)
-                .height(FieldWorkTheme.spacing.buttonHeight)
+                .height(btnHeight)
                 .squashPress(interactionSource),
             shape = RoundedCornerShape(corner),
             colors = ButtonDefaults.buttonColors(
                 containerColor = c.accent,
                 contentColor = c.onAccent,
-                disabledContainerColor = c.surfaceVariant,
-                disabledContentColor = c.textFaint
+                disabledContainerColor = activeContainer,
+                disabledContentColor = if (loading) c.onAccent else c.textFaint
             ),
             elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
             contentPadding = PaddingValues(horizontal = 16.dp)
@@ -646,13 +658,15 @@ fun PrimaryButton(
                     }
                     Text(
                         text = text,
-                        style = t.rowTitle.copy(color = if (enabled) c.onAccent else c.textFaint)
+                        style = t.rowTitle.copy(color = if (enabled || loading) c.onAccent else c.textFaint),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (spinnerAlpha > 0.01f) {
                     androidx.compose.material3.CircularProgressIndicator(
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(18.dp)
                             .graphicsLayer { alpha = spinnerAlpha },
                         color = c.onAccent,
                         strokeWidth = 2.dp
@@ -669,11 +683,14 @@ fun SecondaryButton(
     onClick: () -> Unit,
     leadingIcon: ImageVector? = null,
     textColor: Color = FieldWorkTheme.colors.ink,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+    val view = androidx.compose.ui.platform.LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
+    val fg = if (enabled) textColor else c.textFaint
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -681,13 +698,16 @@ fun SecondaryButton(
             .sumagoPressScale(interactionSource, pressedScale = 0.98f)
             .clip(RoundedCornerShape(FieldWorkTheme.radii.md))
             .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
+                enabled = enabled,
+                role = Role.Button,
+                onClick = {
+                    SumagoHaptics.click(view)
+                    onClick()
+                }
             ),
         shape = RoundedCornerShape(FieldWorkTheme.radii.md),
-        color = c.surface,
-        border = BorderStroke(1.dp, c.controlBorder)
+        color = if (enabled) c.surface else c.surfaceVariant,
+        border = BorderStroke(1.dp, if (enabled) c.controlBorder else c.border)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -698,14 +718,16 @@ fun SecondaryButton(
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = textColor,
+                    tint = fg,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
             }
             Text(
                 text = text,
-                style = t.rowTitle.copy(color = textColor)
+                style = t.rowTitle.copy(color = fg),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -720,6 +742,7 @@ fun SegmentedControl(
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+    val view = androidx.compose.ui.platform.LocalView.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -740,13 +763,22 @@ fun SegmentedControl(
                         .heightIn(min = 42.dp)
                         .clip(shape)
                         .background(if (selected) c.surface else Color.Transparent)
-                        .clickable { onSelect(idx) },
+                        .then(if (selected) Modifier.border(1.dp, c.border, shape) else Modifier)
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = {
+                                if (idx != selectedIndex) SumagoHaptics.tick(view)
+                                onSelect(idx)
+                            }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
                         style = t.support.copy(color = if (selected) c.ink else c.textMuted),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -762,6 +794,7 @@ fun FieldWorkBottomBar(
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+    val view = androidx.compose.ui.platform.LocalView.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -780,30 +813,40 @@ fun FieldWorkBottomBar(
             BottomTab.entries.forEach { tab ->
                 val selected = tab == selectedTab
                 val tint = if (selected) c.navActive else c.navInactive
+                val localized = com.sumago.fieldwork.data.Language.t(tab.label.lowercase())
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .sizeIn(minHeight = 48.dp)
-                        .clickable { onTabSelected(tab) }
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = {
+                                if (tab != selectedTab) SumagoHaptics.tick(view)
+                                onTabSelected(tab)
+                            }
+                        )
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
                         imageVector = tab.icon,
-                        contentDescription = tab.label,
+                        contentDescription = localized,
                         tint = tint,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = com.sumago.fieldwork.data.Language.t(tab.label.lowercase()),
+                        text = localized,
                         style = t.meta.copy(
                             color = tint,
                             // Natural line box: the mono style's 14 sp lineHeight clips descenders
                             // once the system font scale is above 1.
                             lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified
-                        )
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -861,7 +904,9 @@ fun SimpleInputField(
 fun ScreenBottomCta(
     text: String,
     onClick: () -> Unit,
-    leadingIcon: ImageVector? = null
+    leadingIcon: ImageVector? = null,
+    enabled: Boolean = true,
+    loading: Boolean = false
 ) {
     val c = FieldWorkTheme.colors
     Box(
@@ -879,10 +924,10 @@ fun ScreenBottomCta(
         PrimaryButton(
             text = text,
             leadingIcon = leadingIcon,
+            enabled = enabled,
+            loading = loading,
             onClick = onClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -912,7 +957,7 @@ fun SectionTitleRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = if (onTrailingClick != null) {
                     Modifier
-                        .sizeIn(minHeight = 36.dp)
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onTrailingClick)
                         .padding(horizontal = 4.dp)
@@ -947,16 +992,15 @@ fun SumagoSnackbarHost(
     modifier: Modifier = Modifier
 ) {
     val c = FieldWorkTheme.colors
-    val t = FieldWorkTheme.type
     SnackbarHost(
         hostState = hostState,
         modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite }
     ) { data ->
         Snackbar(
             snackbarData = data,
-            containerColor = c.surface,
-            contentColor = c.ink,
-            actionColor = c.accent,
+            containerColor = c.ink,
+            contentColor = c.onPrimary,
+            actionColor = c.tileSky,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         )

@@ -18,14 +18,20 @@ import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,10 +64,20 @@ fun Screen22Places(
     recent: List<PlaceRowUi> = emptyList(),
     onPlaceClick: (String) -> Unit = {},
     onTagPlace: () -> Unit = {},
+    hasUnreadNotifications: Boolean = false,
+    onBellClick: () -> Unit = {},
+    onAvatarClick: () -> Unit = {},
     avatarInitials: String = ""
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+    var query by remember { mutableStateOf("") }
+    val filteredPlaces = if (query.isBlank()) places else places.filter {
+        it.name.contains(query, ignoreCase = true) || it.meta.contains(query, ignoreCase = true)
+    }
+    val filteredRecent = if (query.isBlank()) recent else recent.filter {
+        it.name.contains(query, ignoreCase = true) || it.meta.contains(query, ignoreCase = true)
+    }
 
     Column(
         modifier = Modifier
@@ -75,6 +91,9 @@ fun Screen22Places(
             topPadding = 5.dp,
             subtitle = "$assignedCount assigned · $taggedCount tagged by you",
             showBell = true,
+            showBellDot = hasUnreadNotifications,
+            onBellClick = onBellClick,
+            onAvatarClick = onAvatarClick,
             avatarInitials = avatarInitials
         )
 
@@ -97,9 +116,22 @@ fun Screen22Places(
             ) {
                 Icon(AppIcons.Search, null, tint = c.textMuted, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "Search a place or village",
-                    style = t.rowTitle.copy(color = c.textFaint)
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = t.rowTitle.copy(color = c.ink),
+                    cursorBrush = SolidColor(c.accent),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "Search a place or village",
+                                style = t.rowTitle.copy(color = c.textFaint)
+                            )
+                        }
+                        inner()
+                    }
                 )
             }
 
@@ -108,22 +140,22 @@ fun Screen22Places(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    if (places.isEmpty()) {
+                    if (filteredPlaces.isEmpty()) {
                         Box(modifier = Modifier.padding(vertical = 22.dp)) {
                             Text(
-                                text = "No places assigned yet",
+                                text = if (query.isBlank()) "No places assigned yet" else "No matching places",
                                 style = t.rowTitle.copy(color = c.textMuted)
                             )
                         }
                     } else {
-                        places.forEachIndexed { idx, p ->
+                        filteredPlaces.forEachIndexed { idx, p ->
                             PlaceRow(p) { onPlaceClick(p.id) }
-                            if (idx < places.lastIndex) Divider()
+                            if (idx < filteredPlaces.lastIndex) Divider()
                         }
                     }
                 }
@@ -142,8 +174,8 @@ fun Screen22Places(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "$taggedCount places ›",
-                    style = t.meta.copy(fontSize = 11.sp, color = c.navActive)
+                    text = if (filteredRecent.size == 1) "1 place" else "${filteredRecent.size} places",
+                    style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -151,22 +183,22 @@ fun Screen22Places(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    if (recent.isEmpty()) {
+                    if (filteredRecent.isEmpty()) {
                         Box(modifier = Modifier.padding(vertical = 22.dp)) {
                             Text(
-                                text = "Nothing tagged yet",
+                                text = if (query.isBlank()) "Nothing tagged yet" else "No matching tagged places",
                                 style = t.rowTitle.copy(color = c.textMuted)
                             )
                         }
                     } else {
-                        recent.forEachIndexed { idx, p ->
+                        filteredRecent.forEachIndexed { idx, p ->
                             PlaceRow(p) { onPlaceClick(p.id) }
-                            if (idx < recent.lastIndex) Divider()
+                            if (idx < filteredRecent.lastIndex) Divider()
                         }
                     }
                 }
@@ -180,28 +212,11 @@ fun Screen22Places(
                 .background(c.background)
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onTagPlace),
-                shape = RoundedCornerShape(16.dp),
-                color = c.accent
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(AppIcons.MapPin, null, tint = c.onAccent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Tag a place from here",
-                        style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.onAccent)
-                    )
-                }
-            }
+            com.sumago.fieldwork.ui.components.PrimaryButton(
+                text = "Tag a place from here",
+                leadingIcon = AppIcons.MapPin,
+                onClick = onTagPlace
+            )
         }
     }
 }

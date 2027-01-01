@@ -53,7 +53,7 @@ fun Screen20AddPlanItem(
     siteLon: Double? = null,
     onBack: () -> Unit,
     onChangePlace: () -> Unit,
-    onSave: (title: String, note: String) -> Unit,
+    onSave: (title: String, note: String, plannedTime: String) -> Unit,
     onDirtyChange: (Boolean) -> Unit = {}
 ) {
     val c = FieldWorkTheme.colors
@@ -75,7 +75,6 @@ fun Screen20AddPlanItem(
             .fillMaxSize()
             .background(c.background)
             .safeTopInset()
-            .navigationBarsPadding()
             .imePadding()
     ) {
         BackTopBar(title = "Add plan item", onBack = onBack, topPadding = 3.dp)
@@ -124,7 +123,7 @@ fun Screen20AddPlanItem(
                 // Licence term, kept visible but under the preview instead of across it.
                 Text(
                     text = "OpenFreeMap · OpenStreetMap contributors",
-                    style = t.meta.copy(fontSize = 8.5.sp, color = c.textFaint),
+                    style = t.meta.copy(fontSize = 10.sp, color = c.textFaint),
                     modifier = Modifier.padding(start = 16.dp, top = 4.dp)
                 )
                 Row(
@@ -246,7 +245,15 @@ fun Screen20AddPlanItem(
                 .fillMaxWidth()
                 .padding(horizontal = sp.screenHorizontal, vertical = 12.dp)
         ) {
-            PrimaryButton(text = saveLabel, enabled = title.isNotBlank(), onClick = { onSave(title, note) })
+            PrimaryButton(
+                text = saveLabel,
+                enabled = title.isNotBlank(),
+                onClick = {
+                    val estNote = "Estimate: ${estimateMinutes}m"
+                    val combinedNote = listOf(note.trim(), estNote).filter { it.isNotBlank() }.joinToString(" · ")
+                    onSave(title, combinedNote, plannedTime)
+                }
+            )
         }
     }
 }

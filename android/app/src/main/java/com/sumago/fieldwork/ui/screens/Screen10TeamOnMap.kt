@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,11 +52,22 @@ fun Screen10TeamOnMap(
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
     var query by rememberSaveable { mutableStateOf("") }
+    var sortByName by rememberSaveable { mutableStateOf(false) }
+    val filteredPoints = (if (query.isBlank()) points else points.filter {
+        it.label.contains(query, ignoreCase = true)
+    }).let { list -> if (sortByName) list.sortedBy { it.label.lowercase() } else list }
+    val formattedUpdated = updatedLabel?.let { iso ->
+        runCatching {
+            java.time.OffsetDateTime.parse(iso)
+                .atZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata"))
+                .format(java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm", java.util.Locale.ENGLISH))
+        }.getOrElse { iso.take(16).replace("T", " ") }
+    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(c.mapBackground)) {
         FieldMap(
             modifier = Modifier.fillMaxSize(),
-            points = points,
+            points = filteredPoints,
             emptyMessage = null,
             bottomControlsPadding = 160.dp
         ) {
@@ -109,16 +123,16 @@ fun Screen10TeamOnMap(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { },
+                        .clickable { sortByName = !sortByName },
                     shape = RoundedCornerShape(14.dp),
-                    color = c.surface,
-                    border = BorderStroke(1.dp, c.controlBorder)
+                    color = if (sortByName) c.tileSky else c.surface,
+                    border = BorderStroke(1.dp, if (sortByName) c.accent else c.controlBorder)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = AppIcons.Filter,
-                            contentDescription = "Filter",
-                            tint = c.ink,
+                            contentDescription = if (sortByName) "Sorted A–Z" else "Sort A–Z",
+                            tint = if (sortByName) c.onTileSky else c.ink,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -163,25 +177,45 @@ fun Screen10TeamOnMap(
                         Spacer(Modifier.height(3.dp))
                         Text(
                             text = buildString {
-                                append(points.size.toString())
-                                append(if (points.size == 1) " on the map" else " on the map")
+                                append(filteredPoints.size.toString())
+                                append(if (filteredPoints.size == 1) " person on the map" else " people on the map")
                                 append(" · ")
-                                append(
-                                    updatedLabel?.let { "updated " + it.take(16).replace("T", " ") }
-                                        ?: "no update yet"
-                                )
+                                append(formattedUpdated?.let { "updated $it" } ?: "no update yet")
                             },
                             style = t.meta.copy(color = c.textFaint)
                         )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                NeutralRow(
-                    title = "My day",
-                    leadingIcon = AppIcons.NavigationArrow,
-                    showChevron = true,
-                    onClick = onTeammateClick
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (filteredPoints.isNotEmpty()) {
+                        filteredPoints.forEach { pt ->
+                            NeutralRow(
+                                title = pt.label.ifBlank { "Teammate" },
+                                leadingIcon = AppIcons.Users,
+                                showChevron = true,
+                                onClick = onTeammateClick
+                            )
+                        }
+                    } else if (query.isNotBlank()) {
+                        Text(
+                            text = "No teammates match \"$query\"",
+                            style = t.meta.copy(color = c.textMuted),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                        )
+                    }
+                    NeutralRow(
+                        title = "My day",
+                        leadingIcon = AppIcons.NavigationArrow,
+                        showChevron = true,
+                        onClick = onTeammateClick
+                    )
+                }
             }
         }
     }

@@ -19,6 +19,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
@@ -110,8 +113,14 @@ fun Modifier.quietAppear(key: Any?): Modifier {
     val alpha = remember(key) { Animatable(if (animationsOn) 0f else 1f) }
     LaunchedEffect(key) {
         if (animationsOn) {
-            scale.animateTo(1f, spring(dampingRatio = Motion.SETTLE_DAMPING, stiffness = Motion.SETTLE_STIFFNESS))
-            alpha.animateTo(1f, tween(durationMillis = 250, easing = Motion.StandardDecelerate))
+            kotlinx.coroutines.coroutineScope {
+                launch {
+                    scale.animateTo(1f, spring(dampingRatio = Motion.SETTLE_DAMPING, stiffness = Motion.SETTLE_STIFFNESS))
+                }
+                launch {
+                    alpha.animateTo(1f, tween(durationMillis = 250, easing = Motion.StandardDecelerate))
+                }
+            }
         } else {
             scale.snapTo(1f); alpha.snapTo(1f)
         }
@@ -185,7 +194,9 @@ fun RollingText(
     modifier: Modifier = Modifier
 ) {
     val animationsOn = rememberAnimationsEnabled()
-    androidx.compose.foundation.layout.Row(modifier = modifier) {
+    androidx.compose.foundation.layout.Row(
+        modifier = modifier.clearAndSetSemantics { contentDescription = text }
+    ) {
         text.forEachIndexed { index, ch ->
             if (ch.isDigit()) {
                 // Places are counted from the right so the ones column leads.
@@ -218,7 +229,6 @@ fun RollingText(
 }
 
 /** Kept so older call sites still compile; the spec's springs live in [Motion]. */
-fun motionSpring(enabled: Boolean) = spring<Float>(
-    dampingRatio = if (enabled) Spring.DampingRatioNoBouncy else Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMedium
-)
+fun motionSpring(enabled: Boolean) =
+    if (enabled) spring<Float>(dampingRatio = Motion.SETTLE_DAMPING, stiffness = Motion.SETTLE_STIFFNESS)
+    else androidx.compose.animation.core.snap()

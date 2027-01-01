@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.sumago.fieldwork.ui.components.safeTopInset
@@ -28,11 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.ui.components.AppIcons
 import com.sumago.fieldwork.ui.components.ChipTone
+import com.sumago.fieldwork.ui.components.PrimaryButton
 import com.sumago.fieldwork.ui.components.StatusChip
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
@@ -75,7 +78,7 @@ fun Screen25LeaveList(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(c.surface)
                     .border(1.dp, c.border, CircleShape)
@@ -91,7 +94,7 @@ fun Screen25LeaveList(
                     style = t.cardTitle.copy(fontSize = 18.sp, fontWeight = FontWeight(700), color = c.ink)
                 )
                 Text(
-                    text = "${casualLeft ?: "—"} of ${casualTotal ?: "—"} days left",
+                    text = "${casualLeft ?: "—"} of ${casualTotal ?: "—"} ${if (casualTotal == 1) "day" else "days"} left",
                     style = t.meta.copy(fontSize = 11.5.sp, color = c.textMuted)
                 )
             }
@@ -128,7 +131,7 @@ fun Screen25LeaveList(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "days remaining · resets 1 Apr",
+                            text = "${if (casualLeft == 1) "day" else "days"} remaining · resets 1 Apr",
                             style = t.meta.copy(fontSize = 11.sp, color = c.onTileLilac),
                             modifier = Modifier.padding(bottom = 4.dp)
                         )
@@ -147,7 +150,7 @@ fun Screen25LeaveList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -164,7 +167,8 @@ fun Screen25LeaveList(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(64.dp),
+                                    .heightIn(min = 64.dp)
+                                    .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -173,7 +177,8 @@ fun Screen25LeaveList(
                                     Text(
                                         r.meta,
                                         style = t.meta.copy(fontSize = 11.sp, color = c.textMuted),
-                                        maxLines = 1
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 StatusChip(
@@ -209,7 +214,7 @@ fun Screen25LeaveList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -229,29 +234,15 @@ fun Screen25LeaveList(
             Spacer(Modifier.height(20.dp))
         }
 
-        Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onApplyLeave),
-                shape = RoundedCornerShape(14.dp),
-                color = c.accent
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(AppIcons.Plus, null, tint = c.onAccent, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Apply for leave",
-                        style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.onAccent)
-                    )
-                }
-            }
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+        ) {
+            PrimaryButton(
+                text = "Apply for leave",
+                leadingIcon = AppIcons.Plus,
+                onClick = onApplyLeave
+            )
         }
     }
 }

@@ -149,8 +149,9 @@ fun Screen04CheckOutHours(
                     style = t.meta.copy(
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight(600),
-                        color = if (checkedIn) MintChipInk else c.textMuted
-                    )
+                        color = if (checkedIn) c.onTileMint else c.textMuted
+                    ),
+                    maxLines = 1
                 )
             }
         }
@@ -172,11 +173,13 @@ fun Screen04CheckOutHours(
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = dateLine,
-                        style = t.body.copy(fontSize = 14.sp, fontWeight = FontWeight(500), color = c.textMuted)
-                    )
-                    Spacer(Modifier.height(5.dp))
+                    if (dateLine.isNotBlank()) {
+                        Text(
+                            text = dateLine,
+                            style = t.body.copy(fontSize = 14.sp, fontWeight = FontWeight(500), color = c.textMuted)
+                        )
+                        Spacer(Modifier.height(5.dp))
+                    }
                     Text(
                         text = hoursLabel ?: "0h 00m",
                         style = t.screenTitle.copy(
@@ -193,7 +196,10 @@ fun Screen04CheckOutHours(
                     )
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CountChip(text = "$logsSubmitted logs submitted", mint = true)
+                        CountChip(
+                            text = "$logsSubmitted ${if (logsSubmitted == 1) "log" else "logs"} submitted",
+                            mint = true
+                        )
                         // "6 photos" from the mockup is omitted: Module 1 has no photo store, so any
                         // number here would be invented. Recorded as a content-driven delta.
                     }
@@ -253,13 +259,13 @@ fun Screen04CheckOutHours(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(AmberTile),
+                                .background(c.warningBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = AppIcons.AlertTriangle,
                                 contentDescription = null,
-                                tint = AmberTileInk,
+                                tint = c.warningText,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -301,27 +307,16 @@ fun Screen04CheckOutHours(
                 .height(1.dp)
                 .background(c.divider)
         )
-        Box(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp)) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onCheckOut),
-                shape = RoundedCornerShape(16.dp),
-                color = c.accent
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Check out at $clockNow",
-                        style = t.rowTitle.copy(fontSize = 17.sp, fontWeight = FontWeight(700), color = c.onAccent)
-                    )
-                }
-            }
+        Box(
+            modifier = Modifier
+                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp)
+                .then(Modifier)
+        ) {
+            com.sumago.fieldwork.ui.components.PrimaryButton(
+                text = if (checkOutTime != null) "Already checked out" else "Check out at $clockNow",
+                enabled = checkedIn && checkOutTime == null,
+                onClick = onCheckOut
+            )
         }
     }
 }
@@ -348,8 +343,9 @@ private fun CountChip(text: String, mint: Boolean) {
             style = t.meta.copy(
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight(600),
-                color = if (mint) MintChipInk else SkyChipInk
-            )
+                color = if (mint) c.onTileMint else c.onTileSky
+            ),
+            maxLines = 1
         )
     }
 }
@@ -363,7 +359,8 @@ private fun StatRow(label: String, sub: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(67.dp),
+            .heightIn(min = 67.dp)
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {

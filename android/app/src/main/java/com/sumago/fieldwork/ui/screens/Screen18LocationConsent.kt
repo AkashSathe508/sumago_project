@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.sumago.fieldwork.ui.components.safeTopInset
@@ -46,17 +47,35 @@ fun Screen18LocationConsent(
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
 
-    // The app-level consent is not the OS permission. Ask the system for it here, and if it is
-    // denied say so plainly instead of walking the user into a check-in that cannot work.
+    // Two-step permission flow for Android 10+/13+/14+:
+    // Step 1: Foreground location (+ POST_NOTIFICATIONS on API 33+).
+    // Step 2: Background location on API 29+ only after foreground is granted.
     val context = androidx.compose.ui.platform.LocalContext.current
     val denied = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val bgLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Proceed even if user chose "While using the app" so foreground check-in still works.
+        onAllow()
+    }
     val permission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
-        val granted = result.values.any { it }
-        denied.value = !granted
-        // The message has to be seen, so a denial also goes back to Home with the reason.
-        if (granted) onAllow() else onDenied()
+        val fineOk = result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        denied.value = !fineOk
+        if (fineOk) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val bgGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (bgGranted) onAllow() else bgLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            } else {
+                onAllow()
+            }
+        } else {
+            onDenied()
+        }
     }
 
     Column(
@@ -70,7 +89,7 @@ fun Screen18LocationConsent(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
         ) {
-            Spacer(Modifier.height(56.dp))
+            Spacer(Modifier.height(24.dp))
             Box(
                 modifier = Modifier
                     .padding(horizontal = 20.dp)
@@ -86,34 +105,34 @@ fun Screen18LocationConsent(
                     modifier = Modifier.size(24.dp)
                 )
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = "Location while you are on duty",
-                style = t.screenTitle.copy(fontSize = 24.sp, lineHeight = 29.sp, color = c.ink),
+                style = t.screenTitle.copy(fontSize = 23.sp, lineHeight = 28.sp, color = c.ink),
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = "Field work records where you check in and keeps your location up to date while you are checked in, so your manager knows who is on site.",
-                style = t.body.copy(fontSize = 14.5.sp, lineHeight = 21.sp, color = c.textSecondary),
+                style = t.body.copy(fontSize = 14.sp, lineHeight = 20.sp, color = c.textSecondary),
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(18.dp))
             ConsentRow(
                 icon = AppIcons.Clock,
                 tone = ChipTone.Sky,
                 title = "Only between check-in and check-out",
                 subtitle = "Sharing stops the moment you check out."
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             ConsentRow(
                 icon = AppIcons.Users,
                 tone = ChipTone.Lilac,
                 title = "Only your manager and admin",
                 subtitle = "Other employees never see your location."
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             ConsentRow(
                 icon = AppIcons.Crosshair,
                 tone = ChipTone.Mint,
@@ -121,7 +140,7 @@ fun Screen18LocationConsent(
                 subtitle = "So the route of your day is complete."
             )
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = "You can turn tracking off any time from Settings. Check-in will then ask for permission again.",
                 style = t.meta.copy(fontSize = 11.5.sp, color = c.textMuted),
@@ -130,7 +149,11 @@ fun Screen18LocationConsent(
             Spacer(Modifier.height(24.dp))
         }
 
-        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Column(
+            modifier = Modifier
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+        ) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -139,10 +162,28 @@ fun Screen18LocationConsent(
                     .clickable {
                         val fine = android.Manifest.permission.ACCESS_FINE_LOCATION
                         val coarse = android.Manifest.permission.ACCESS_COARSE_LOCATION
-                        val fineOk = androidx.core.content.ContextCompat.checkSelfPermission(
+                        val anyOk = androidx.core.content.ContextCompat.checkSelfPermission(
                             context, fine
-                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                        if (fineOk) onAllow() else permission.launch(arrayOf(fine, coarse))
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                            androidx.core.content.ContextCompat.checkSelfPermission(
+                                context, coarse
+                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (anyOk) {
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                val bgGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                    context, android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                if (bgGranted) onAllow() else bgLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                            } else {
+                                onAllow()
+                            }
+                        } else {
+                            val req = mutableListOf(fine, coarse)
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                req.add(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            permission.launch(req.toTypedArray())
+                        }
                     },
                 shape = RoundedCornerShape(16.dp),
                 color = c.accent
@@ -216,7 +257,7 @@ private fun ConsentRow(
         border = BorderStroke(1.dp, c.border)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(

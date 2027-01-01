@@ -13,7 +13,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import android.app.Activity
+import android.graphics.drawable.ColorDrawable
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -125,7 +131,7 @@ private val LightFieldWorkColors = FieldWorkColors(
     textSecondary = Color(0xFF3D4E68),
     textMuted = Color(0xFF5B6B84),
     navActive = Color(0xFF1D6EA8),
-    navInactive = Color(0xFF7E8B9F),
+    navInactive = Color(0xFF5E6B7F),
     shadow = Color(0x1416233A),
     accent = Color(0xFF1D6EA8),
     onAccent = Color(0xFFFFFFFF),
@@ -190,7 +196,7 @@ private val DarkFieldWorkColors = FieldWorkColors(
     textSecondary = Color(0xFFC6D2E1),
     textMuted = Color(0xFF9BABC0),
     navActive = Color(0xFFB8DDFA),
-    navInactive = Color(0xFF7E8CA0),
+    navInactive = Color(0xFF95A3B7),
     shadow = Color(0x47000000),
     accent = Color(0xFFB8DDFA),
     onAccent = Color(0xFF12293C),
@@ -480,6 +486,19 @@ fun FieldWorkTheme(
             errorContainer = fwColors.errorSubtle,
             onErrorContainer = fwColors.error
         )
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+            // Replace the splash window background (#B8DDFA) once Compose renders so route
+            // transitions, predictive back, and IME resizing never flash light blue behind screens.
+            window.setBackgroundDrawable(ColorDrawable(fwColors.background.toArgb()))
+        }
     }
 
     CompositionLocalProvider(

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.sumago.fieldwork.ui.components.safeTopInset
@@ -63,34 +64,20 @@ fun Screen24AttendanceDayDetail(
             .background(c.background)
             .safeTopInset()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 20.dp, top = 0.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(c.surface)
-                    .border(1.dp, c.border, CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(AppIcons.ChevronLeft, "Back", tint = c.ink, modifier = Modifier.size(18.dp))
+        com.sumago.fieldwork.ui.components.BackTopBar(
+            title = dateLabel ?: "Today",
+            onBack = onBack,
+            trailing = {
+                val tone = when (status.lowercase()) {
+                    "present", "checked out", "checked_out" -> ChipTone.Mint
+                    "checked in", "checked_in" -> ChipTone.Sky
+                    "leave", "on leave" -> ChipTone.Warning
+                    "absent" -> ChipTone.Danger
+                    else -> ChipTone.Neutral
+                }
+                StatusChip(text = status, tone = tone)
             }
-            Spacer(Modifier.width(14.dp))
-            Text(
-                text = dateLabel ?: "Today",
-                style = t.cardTitle.copy(fontSize = 20.sp, fontWeight = FontWeight(700), color = c.ink),
-                modifier = Modifier.weight(1f)
-            )
-            StatusChip(
-                text = status,
-                tone = if (status == "Present") ChipTone.Mint else ChipTone.Neutral
-            )
-        }
+        )
 
         Column(
             modifier = Modifier
@@ -102,7 +89,7 @@ fun Screen24AttendanceDayDetail(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -119,7 +106,8 @@ fun Screen24AttendanceDayDetail(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(72.dp),
+                                    .heightIn(min = 72.dp)
+                                    .padding(vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -130,9 +118,12 @@ fun Screen24AttendanceDayDetail(
                                         style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
                                     )
                                 }
+                                Spacer(Modifier.width(12.dp))
                                 Text(
                                     row.value,
-                                    style = t.rowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(700), color = c.ink)
+                                    style = t.rowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(700), color = c.ink),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                             if (idx < rows.lastIndex) {
@@ -159,7 +150,7 @@ fun Screen24AttendanceDayDetail(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.sumago.fieldwork.ui.components.safeTopInset
@@ -103,14 +104,18 @@ fun Screen05DailyPlan(
         "$doneCount of ${planItems.size} done"
     ).joinToString(" · ")
 
-    val morningItems = planItems.filter { row ->
-        val hour = row.timeLabel.substringBefore(":").toIntOrNull()
-        hour == null || hour < 12
+    fun isMorning(row: PlanRow): Boolean {
+        val raw = row.timeLabel.trim().uppercase(java.util.Locale.ENGLISH)
+        if (raw.isBlank()) return true
+        val parsed = runCatching {
+            java.time.LocalTime.parse(raw, java.time.format.DateTimeFormatter.ofPattern("H:mm"))
+        }.getOrNull() ?: runCatching {
+            java.time.LocalTime.parse(raw, java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH))
+        }.getOrNull()
+        return parsed == null || parsed.hour < 12
     }
-    val afternoonItems = planItems.filterNot { row ->
-        val hour = row.timeLabel.substringBefore(":").toIntOrNull()
-        hour == null || hour < 12
-    }
+    val morningItems = planItems.filter { isMorning(it) }
+    val afternoonItems = planItems.filterNot { isMorning(it) }
     val nextId = planItems.firstOrNull { it.status != "Done" && it.status != "Cancelled" }?.id
 
     Column(
@@ -350,14 +355,14 @@ private fun PlanCard(
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
-    val shape = RoundedCornerShape(8.dp)     // mock corner inset 24 px at 3x
+    val shape = RoundedCornerShape(FieldWorkTheme.radii.md)
     val isDone = item.status == "Done"
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 21.dp)
-            .height(62.3.dp)
+            .heightIn(min = 62.dp)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
@@ -367,7 +372,7 @@ private fun PlanCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 15.dp),
+                .padding(horizontal = 15.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PlanTile(isDone = isDone, isNext = isNext)

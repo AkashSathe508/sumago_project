@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.sumago.fieldwork.ui.components.safeTopInset
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,16 +68,26 @@ fun Screen28Notifications(
             .background(c.background)
             .safeTopInset()
     ) {
-        ScreenHeader(
+        com.sumago.fieldwork.ui.components.BackTopBar(
             title = "Notifications",
-            // Both numbers come from the same rows the list renders, so the header can never
-            // claim an unread count the list does not show.
             subtitle = if (unreadCount == 0) "All read" else "$unreadCount unread",
-            showBell = false,
-            showAvatar = true,
-            avatarInitials = avatarInitials,
-            rightTextAction = "Mark all read",
-            onRightTextClick = onMarkAllRead
+            onBack = onBack,
+            trailing = {
+                val enabled = unreadCount > 0
+                Box(
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = enabled, onClick = onMarkAllRead)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Mark all read",
+                        style = t.chip.copy(color = if (enabled) c.accent else c.textFaint)
+                    )
+                }
+            }
         )
 
         Column(
@@ -92,7 +103,7 @@ fun Screen28Notifications(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                     color = c.surface,
                     border = BorderStroke(1.dp, c.border)
                 ) {
@@ -118,7 +129,7 @@ fun Screen28Notifications(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                     color = c.surface,
                     border = BorderStroke(1.dp, c.border)
                 ) {
@@ -134,7 +145,7 @@ fun Screen28Notifications(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                     color = c.surface,
                     border = BorderStroke(1.dp, c.border)
                 ) {
@@ -165,16 +176,19 @@ fun Screen28Notifications(
                                             style = t.rowTitle.copy(
                                                 color = if (row.unread) c.ink else c.textSecondary
                                             ),
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                         )
                                     }
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = row.body,
                                         style = t.meta.copy(fontSize = 11.sp, color = c.textMuted),
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 }
+                                Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = row.time,
                                     style = t.meta.copy(fontSize = 11.sp, color = c.textFaint)
@@ -221,7 +235,7 @@ private fun NotificationCard(row: NotificationRowUi) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
         color = c.surface,
         border = BorderStroke(1.dp, c.border)
     ) {

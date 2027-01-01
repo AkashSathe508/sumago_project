@@ -84,9 +84,23 @@ object FieldRepository {
     private val _attendanceHours = MutableStateFlow<Map<String, Double?>>(emptyMap())
     val attendanceHours: StateFlow<Map<String, Double?>> = _attendanceHours.asStateFlow()
 
+    /** Per-day attendance record for Screen 24 day detail so past days show their own timestamps. */
+    data class AttendanceDayDetail(
+        val workDate: String,
+        val status: String?,
+        val checkInAt: String?,
+        val checkOutAt: String?,
+        val hours: Double?,
+        val distanceM: Double?,
+        val outsideReason: String?
+    )
+
     /** work_date -> field_attendance_days.status, for the calendar colours on 08. */
     private val _attendanceStatus = MutableStateFlow<Map<String, String?>>(emptyMap())
     val attendanceStatus: StateFlow<Map<String, String?>> = _attendanceStatus.asStateFlow()
+
+    private val _attendanceDetails = MutableStateFlow<Map<String, AttendanceDayDetail>>(emptyMap())
+    val attendanceDetails: StateFlow<Map<String, AttendanceDayDetail>> = _attendanceDetails.asStateFlow()
 
     /** field_places, newest first. 22's list is built from these rows, never from a fixture. */
     private val _places = MutableStateFlow<List<PlaceRow>>(emptyList())
@@ -165,6 +179,27 @@ object FieldRepository {
         _cachedPlans.value = Session.plans.filterNot { it.id in _pendingDeletes.value }
     }
 
+    private val flushMutex = kotlinx.coroutines.sync.Mutex()
+
+    /** Clears all cached user state on sign-out so switching accounts never leaks data. */
+    fun clear() {
+        _cachedPlans.value = emptyList()
+        _pendingDeletes.value = emptySet()
+        _workLogs.value = emptyList()
+        _reviewQueue.value = emptyList()
+        _reviewQueueError.value = null
+        _attendanceDates.value = emptyList()
+        _attendanceHours.value = emptyMap()
+        _attendanceStatus.value = emptyMap()
+        _attendanceDetails.value = emptyMap()
+        _teamAttendanceDates.value = emptyList()
+        _teamAttendanceHours.value = emptyMap()
+        _places.value = emptyList()
+        _notifications.value = emptyList()
+        _teamPoints.value = emptyList()
+        _queue.value = emptyList()
+    }
+
     /**
      * SELECT-only read of the signed-in employee's work logs, newest first. Approved read scope:
      * one list query per screen, no writes, no schema changes.
@@ -172,7 +207,9 @@ object FieldRepository {
     suspend fun refreshWorkLogs(): Boolean {
         if (Session.current == null) return false
         return try {
+            val uid = Supabase.client.auth.currentUserOrNull()?.id ?: return false
             val raw = Supabase.client.postgrest["field_work_logs"].select {
+                filter { eq("employee_id", uid) }
                 order("started_at", Order.DESCENDING)
                 limit(50)
             }.data
@@ -309,17 +346,30 @@ object FieldRepository {
             val out = ArrayList<String>(rows.length())
             val hours = HashMap<String, Double?>()
             val statuses = HashMap<String, String?>()
+            val details = HashMap<String, AttendanceDayDetail>()
             for (i in 0 until rows.length()) {
                 val o = rows.optJSONObject(i) ?: continue
                 val d = o.optString("work_date", "")
                 if (d.isBlank() || d == "null") continue
                 out.add(d)
-                hours[d] = if (o.isNull("hours")) null else o.optDouble("hours")
-                statuses[d] = if (o.isNull("status")) null else o.optString("status")
+                val h = if (o.isNull("hours")) null else o.optDouble("hours")
+                val st = if (o.isNull("status")) null else o.optString("status")
+                hours[d] = h
+                statuses[d] = st
+                details[d] = AttendanceDayDetail(
+                    workDate = d,
+                    status = st,
+                    checkInAt = if (o.isNull("check_in_at")) null else o.optString("check_in_at"),
+                    checkOutAt = if (o.isNull("check_out_at")) null else o.optString("check_out_at"),
+                    hours = h,
+                    distanceM = if (o.isNull("check_in_distance_m")) null else o.optDouble("check_in_distance_m"),
+                    outsideReason = if (o.isNull("outside_reason")) null else o.optString("outside_reason")
+                )
             }
             _attendanceDates.value = out
             _attendanceHours.value = hours
             _attendanceStatus.value = statuses
+            _attendanceDetails.value = details
             true
         } catch (_: Throwable) {
             false
@@ -351,10 +401,10 @@ object FieldRepository {
                 val d = o.optString("work_date", "")
                 if (d.isBlank() || d == "null") continue
                 dates.add(d)
-                val h = if (o.isNull("hours")) 0.0 else o.optDouble("hours", 0.0)
-                hours[d] = (hours[d] ?: 0.0)!! + h
+                val h = if (o.isNull("hours")) 0.0 else o.optDouble("hours", 0.0).takeIf { it.isFinite() } ?: 0.0
+                hours[d] = (hours[d] ?: 0.0) + h
             }
-            _teamAttendanceDates.value = dates
+            _teamAttendanceDates.value = dates.distinct()
             _teamAttendanceHours.value = hours
             true
         } catch (_: Throwable) {
@@ -429,7 +479,7 @@ object FieldRepository {
     suspend fun refreshTeam(): Boolean {
         if (Session.current == null) return false
         return try {
-            val raw = Supabase.client.postgrest.rpc("field_team_snapshot")
+            val raw = Supabase.client.postgrest.rpc("field_team_snapshot").data
             val rows = JSONArray(raw)
             val out = ArrayList<TeamPoint>(rows.length())
             for (i in 0 until rows.length()) {
@@ -438,12 +488,12 @@ object FieldRepository {
                 val lon = firstDouble(o, "lon", "lng", "longitude", "last_lon", "last_longitude")
                 out.add(
                     TeamPoint(
-                        id = o.optString("employee_id").ifBlank { o.optString("id") },
-                        name = o.optString("full_name").ifBlank { o.optString("name") },
+                        id = optStr(o, "employee_id").ifBlank { optStr(o, "id") },
+                        name = optStr(o, "full_name").ifBlank { optStr(o, "name") },
                         lat = lat,
                         lon = lon,
-                        lastSeen = o.optString("last_seen").ifBlank {
-                            o.optString("last_seen_at").ifBlank { o.optString("updated_at") }
+                        lastSeen = optStr(o, "last_seen").ifBlank {
+                            optStr(o, "last_seen_at").ifBlank { optStr(o, "updated_at") }
                         }.ifBlank { null }
                     )
                 )
@@ -455,11 +505,14 @@ object FieldRepository {
         }
     }
 
+    private fun optStr(o: org.json.JSONObject, key: String): String =
+        if (o.isNull(key)) "" else o.optString(key, "").let { if (it == "null") "" else it }
+
     private fun firstDouble(o: org.json.JSONObject, vararg keys: String): Double? {
         for (k in keys) {
             if (!o.isNull(k) && o.has(k)) {
                 val v = o.optDouble(k, Double.NaN)
-                if (!v.isNaN()) return v
+                if (v.isFinite()) return v
             }
         }
         return null
@@ -477,21 +530,30 @@ object FieldRepository {
 
     /**
      * Sends every queued action and removes the ones the server accepted. Returns how many went.
-     * A failure stays in the queue and is reported by the caller; nothing is dropped silently.
+     * Guarded by a Mutex so rapid taps cannot double-send the same queue.
      */
     suspend fun flushQueue(): Int {
-        var sent = 0
-        for (action in _queue.value.toList()) {
-            val result = when (action.kind) {
-                "plan_item" -> FieldWrites.savePlanItem(action.summary, Session.current?.workDate)
-                "work_log" -> FieldWrites.saveWorkLog(action.summary, "")
-                else -> Result.failure(IllegalStateException("Unknown action " + action.kind))
+        if (!flushMutex.tryLock()) return 0
+        try {
+            var sent = 0
+            for (action in _queue.value.toList()) {
+                val result = when (action.kind) {
+                    "plan_item" -> FieldWrites.savePlanItem(action.summary, Session.current?.workDate)
+                    "work_log" -> FieldWrites.saveWorkLog(
+                        title = action.summary,
+                        body = action.summary,
+                        clientId = action.idempotencyKey
+                    )
+                    else -> Result.failure(IllegalStateException("Unknown action " + action.kind))
+                }
+                if (result.isSuccess) {
+                    clearQueueItem(action.idempotencyKey)
+                    sent++
+                }
             }
-            if (result.isSuccess) {
-                clearQueueItem(action.idempotencyKey)
-                sent++
-            }
+            return sent
+        } finally {
+            flushMutex.unlock()
         }
-        return sent
     }
 }

@@ -62,14 +62,19 @@ fun Screen03CheckInSelfie(
     siteDistance: String?,
     distanceMetres: Double?,
     radiusMetres: Int?,
+    accuracyMetres: Double? = null,
     onClose: () -> Unit,
     onSelfieReady: (java.io.File) -> Unit,
-    onOutsideAction: () -> Unit
+    onOutsideAction: (java.io.File) -> Unit,
+    onRefreshCamera: () -> Unit = {}
 ) {
     var captureTrigger by remember { mutableIntStateOf(0) }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    var cameraReady by remember { mutableStateOf(false) }
     var capturing by remember { mutableStateOf(false) }
+    var cameraSessionKey by remember { mutableIntStateOf(0) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     var cameraGranted by remember {
         mutableStateOf(
             androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) ==
@@ -97,19 +102,20 @@ fun Screen03CheckInSelfie(
             }
         }
     }
+    val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
     val ink = Color(0xFFEDF2F8)
     val navy = Color(0xFF16233A)
     val navyDeep = Color(0xFF121C2E)
     val muted = Color(0xFF9BABC0)
-    val sheet = Color(0xFFFFFFFF)
-    val sheetInk = Color(0xFF16233A)
-    val sheetMuted = Color(0xFF5B6B84)
+    val sheet = c.surface
+    val sheetInk = c.ink
+    val sheetMuted = c.textMuted
 
     val radius = radiusMetres ?: 200
-    val metres = distanceMetres ?: 0.0
-    val inside = metres <= radius
-    val ratio = if (radius > 0) (metres / radius).coerceIn(0.0, 1.0).toFloat() else 0f
+    val metres = distanceMetres
+    val inside: Boolean? = metres?.let { it <= radius }
+    val ratio = if (radius > 0 && metres != null) (metres / radius).coerceIn(0.0, 1.0).toFloat() else 0f
 
     Column(
         modifier = Modifier
@@ -146,7 +152,7 @@ fun Screen03CheckInSelfie(
                 Icon(AppIcons.MapPin, null, tint = ink, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "GPS ±${metres.toInt()} m",
+                    text = if (accuracyMetres != null) "GPS ±${accuracyMetres.toInt()} m" else "GPS pending",
                     style = t.meta.copy(fontSize = 11.5.sp, color = ink)
                 )
             }
@@ -155,10 +161,16 @@ fun Screen03CheckInSelfie(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(Color(0x1AFFFFFF)),
+                    .background(Color(0x1AFFFFFF))
+                    .clickable {
+                        cameraError = null
+                        capturing = false
+                        cameraSessionKey += 1
+                        onRefreshCamera()
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(AppIcons.Refresh, null, tint = ink, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.Refresh, "Refresh camera", tint = ink, modifier = Modifier.size(18.dp))
             }
         }
 
@@ -177,30 +189,33 @@ fun Screen03CheckInSelfie(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
 
-        Spacer(Modifier.height(39.dp))          // date line -> face oval
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(290.dp),
-            contentAlignment = Alignment.Center
+        Spacer(Modifier.height(22.dp))          // date line -> face oval
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(modifier = Modifier.size(width = 214.dp, height = 290.dp)) {
+            Box(modifier = Modifier.size(width = 200.dp, height = 266.dp)) {
                 if (cameraGranted) {
-                com.sumago.fieldwork.ui.SelfieCamera(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clip(RoundedCornerShape(percent = 50)),
-                    captureTrigger = captureTrigger,
-                    onCaptured = { f ->
-                        capturing = false
-                        cameraError = null
-                        onSelfieReady(f)
-                    },
-                    onError = {
-                        capturing = false
-                        cameraError = it
+                    androidx.compose.runtime.key(cameraSessionKey) {
+                        com.sumago.fieldwork.ui.SelfieCamera(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(RoundedCornerShape(percent = 50)),
+                            captureTrigger = captureTrigger,
+                            onReadyChanged = { ready -> cameraReady = ready },
+                            onCaptured = { f ->
+                                capturing = false
+                                cameraError = null
+                                // Outside the allowed site radius: carry the real selfie to the reason screen.
+                                if (inside == true) onSelfieReady(f) else onOutsideAction(f)
+                            },
+                            onError = {
+                                capturing = false
+                                cameraError = it
+                                com.sumago.fieldwork.ui.components.SumagoHaptics.reject(view)
+                            }
+                        )
                     }
-                )
                 } else {
                     Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
                         Text(
@@ -211,56 +226,63 @@ fun Screen03CheckInSelfie(
                         )
                     }
                 }
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val outer = Stroke(width = 2f)
-                drawOval(
-                    color = Color(0x66FFFFFF),
-                    topLeft = Offset(1f, 1f),
-                    size = Size(size.width - 2f, size.height - 2f),
-                    style = outer
-                )
-                drawOval(
-                    color = Color(0x40FFFFFF),
-                    topLeft = Offset(size.width * 0.055f, size.height * 0.045f),
-                    size = Size(size.width * 0.89f, size.height * 0.91f),
-                    style = Stroke(
-                        width = 2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val outer = Stroke(width = 2f)
+                    drawOval(
+                        color = Color(0x66FFFFFF),
+                        topLeft = Offset(1f, 1f),
+                        size = Size(size.width - 2f, size.height - 2f),
+                        style = outer
                     )
-                )
-            }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "Face the camera",
-                    style = t.rowTitle.copy(fontSize = 17.sp, color = ink)
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = cameraError ?: if (capturing) "Hold still…" else "Bright light helps the match",
-                    style = t.body.copy(fontSize = 14.sp, color = if (cameraError != null) Color(0xFFFFB4A9) else muted),
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                if (cameraError != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(Color(0x33FFFFFF))
-                            .clickable {
-                                cameraError = null
-                                captureTrigger += 1
-                            }
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Retry",
-                            style = t.rowTitle.copy(fontSize = 14.sp, color = ink)
+                    drawOval(
+                        color = Color(0x40FFFFFF),
+                        topLeft = Offset(size.width * 0.055f, size.height * 0.045f),
+                        size = Size(size.width * 0.89f, size.height * 0.91f),
+                        style = Stroke(
+                            width = 2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
                         )
-                    }
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Face the camera",
+                style = t.rowTitle.copy(fontSize = 16.sp, color = ink)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = cameraError ?: when {
+                    capturing -> "Hold still…"
+                    cameraGranted && !cameraReady -> "Starting camera…"
+                    else -> "Bright light helps the match"
+                },
+                style = t.body.copy(fontSize = 13.sp, color = if (cameraError != null) Color(0xFFFFB4A9) else muted),
+                modifier = Modifier.padding(horizontal = 24.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            if (cameraError != null) {
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(17.dp))
+                        .background(Color(0x33FFFFFF))
+                        .clickable {
+                            cameraError = null
+                            if (cameraReady) {
+                                captureTrigger += 1
+                            } else {
+                                cameraSessionKey += 1
+                            }
+                        }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Retry",
+                        style = t.rowTitle.copy(fontSize = 14.sp, color = ink)
+                    )
                 }
             }
         }
@@ -284,7 +306,7 @@ fun Screen03CheckInSelfie(
                             .width(38.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(Color(0xFFDCE5EF))
+                            .background(c.sheetHandle)
                     )
                 }
                 Spacer(Modifier.height(16.dp))
@@ -300,7 +322,7 @@ fun Screen03CheckInSelfie(
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "${metres.toInt()} / $radius m",
+                        text = if (metres != null) "${metres.toInt()} / $radius m" else "— / $radius m",
                         style = t.meta.copy(fontSize = 11.sp, color = sheetMuted)
                     )
                 }
@@ -310,14 +332,14 @@ fun Screen03CheckInSelfie(
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(Color(0xFFDCE5EF))
+                        .background(c.border)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(ratio)
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(if (inside) Color(0xFF1D6EA8) else Color(0xFFC0392B))
+                            .background(when (inside) { true -> c.accent; false -> c.error; null -> c.textFaint })
                     )
                 }
                 Spacer(Modifier.height(16.dp))
@@ -326,27 +348,31 @@ fun Screen03CheckInSelfie(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFDCEBFA)),
+                            .background(c.tileSky),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(AppIcons.MapPin, null, tint = Color(0xFF1D6EA8), modifier = Modifier.size(18.dp))
+                        Icon(AppIcons.MapPin, null, tint = c.onTileSky, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(13.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = siteName ?: "Site",
-                            style = t.rowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(700), color = sheetInk)
+                            style = t.rowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(700), color = sheetInk),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = siteDistance ?: "${metres.toInt()} m from site",
-                            style = t.meta.copy(fontSize = 11.5.sp, color = sheetMuted)
+                            text = siteDistance ?: (if (metres != null) "${metres.toInt()}\u00A0m from site" else "Waiting for GPS fix"),
+                            style = t.meta.copy(fontSize = 11.sp, color = sheetMuted),
+                            maxLines = 2
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
                     StatusChip(
-                        text = if (inside) "Inside" else "Outside",
-                        tone = if (inside) ChipTone.Mint else ChipTone.Warning,
-                        leadingIcon = if (inside) AppIcons.Check else null
+                        text = when (inside) { true -> "Inside"; false -> "Outside"; null -> "GPS pending" },
+                        tone = when (inside) { true -> ChipTone.Mint; false -> ChipTone.Warning; null -> ChipTone.Neutral },
+                        leadingIcon = if (inside == true) AppIcons.Check else null
                     )
                 }
                 Spacer(Modifier.height(22.dp))
@@ -359,24 +385,30 @@ fun Screen03CheckInSelfie(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFB9CBDE))
+                            .background(c.surfaceVariant)
+                            .border(1.dp, c.border, RoundedCornerShape(12.dp))
                     )
+                    val canShoot = cameraGranted && cameraReady && !capturing
                     Box(
                         modifier = Modifier
                             .size(76.dp)
                             .clip(CircleShape)
-                            .border(3.dp, sheetInk, CircleShape)
+                            .border(3.dp, if (canShoot) sheetInk else sheetMuted.copy(alpha = 0.4f), CircleShape)
                             .padding(6.dp)
                             .clip(CircleShape)
-                            .background(navyDeep)
-                            .clickable { captureTrigger += 1 }
+                            .background(if (canShoot) (if (c.isDark) c.ink else navyDeep) else sheetMuted.copy(alpha = 0.35f))
+                            .clickable(enabled = canShoot) {
+                                com.sumago.fieldwork.ui.components.SumagoHaptics.click(view)
+                                cameraError = null
+                                captureTrigger += 1
+                            }
                     )
                     Box(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFF2F6FB))
-                            .border(1.dp, Color(0xFFDCE5EF), RoundedCornerShape(12.dp)),
+                            .background(c.surfaceVariant)
+                            .border(1.dp, c.border, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(AppIcons.Image, null, tint = sheetMuted, modifier = Modifier.size(18.dp))

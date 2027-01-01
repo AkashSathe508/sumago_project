@@ -52,10 +52,12 @@ import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 fun Screen21FieldMeeting(
     onBack: () -> Unit,
     onSave: (people: List<String>, place: String, topics: String, decisions: String, followUp: String) -> Unit,
+    onChangePlace: () -> Unit = {},
     selectedPlaceName: String? = null,
     siteDistanceLabel: String? = null,
     siteLat: Double? = null,
-    siteLon: Double? = null
+    siteLon: Double? = null,
+    onDirtyChange: (Boolean) -> Unit = {}
 ) {
     val c = FieldWorkTheme.colors
     val sp = FieldWorkTheme.spacing
@@ -70,12 +72,15 @@ fun Screen21FieldMeeting(
     var decisions by rememberSaveable { mutableStateOf("") }
     var followUp by rememberSaveable { mutableStateOf("") }
 
+    androidx.compose.runtime.LaunchedEffect(people, topics, decisions, followUp) {
+        onDirtyChange(people.isNotEmpty() || topics.isNotBlank() || decisions.isNotBlank() || followUp.isNotBlank())
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
             .safeTopInset()
-            .navigationBarsPadding()
             .imePadding()
     ) {
         BackTopBar(title = "Field meeting", onBack = onBack, topPadding = 3.dp)
@@ -127,7 +132,7 @@ fun Screen21FieldMeeting(
                 }
                 Text(
                     text = "OpenFreeMap · OpenStreetMap contributors",
-                    style = t.meta.copy(fontSize = 8.5.sp, color = c.textFaint),
+                    style = t.meta.copy(fontSize = 10.sp, color = c.textFaint),
                     modifier = Modifier.padding(start = 16.dp, top = 4.dp)
                 )
                 Row(
@@ -151,7 +156,13 @@ fun Screen21FieldMeeting(
                             )
                         }
                     }
-                    Text(text = "Change", style = t.chip.copy(color = c.accent))
+                    Text(
+                        text = "Change",
+                        style = t.chip.copy(color = c.accent),
+                        modifier = Modifier
+                            .clickable(onClick = onChangePlace)
+                            .padding(horizontal = 8.dp, vertical = 12.dp)
+                    )
                 }
             }
 
@@ -213,7 +224,7 @@ fun Screen21FieldMeeting(
             PrimaryButton(
                 text = "Save meeting update",
                 enabled = people.isNotEmpty() || topics.isNotBlank(),
-                onClick = { onSave(people, place, topics, decisions, followUp) }
+                onClick = { onSave(people, place.ifBlank { selectedPlaceName ?: "" }, topics, decisions, followUp) }
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -305,8 +316,8 @@ private fun PeopleChipRow(
 private fun PersonChip(name: String, onRemove: () -> Unit) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
-    val bg = if (c.isDark) Color(0xFF2C4A64) else Color(0xFFB8DDFA)
-    val fg = if (c.isDark) Color(0xFFBFE1FA) else Color(0xFF0E4467)
+    val bg = c.tileSky
+    val fg = c.onTileSky
     Row(
         modifier = Modifier
             .heightIn(min = 25.dp)

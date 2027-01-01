@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.sumago.fieldwork.ui.components.safeTopInset
@@ -116,7 +117,7 @@ fun Screen27PlanVsActual(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -149,7 +150,7 @@ fun Screen27PlanVsActual(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -194,7 +195,7 @@ fun Screen27PlanVsActual(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -314,7 +315,12 @@ private fun SectionRow(
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = if (onTrailingClick != null) Modifier.clickable(onClick = onTrailingClick) else Modifier
+            modifier = if (onTrailingClick != null) {
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(onClick = onTrailingClick)
+                    .padding(horizontal = 4.dp)
+            } else Modifier
         ) {
             Text(
                 text = trailing,
@@ -394,7 +400,21 @@ private fun WeekBars(days: Int, planned: List<Int>, done: List<Int>) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
     val letters = listOf("S", "M", "T", "W", "T", "F", "S")
-    val maxValue = (planned + done).maxOrNull()?.coerceAtLeast(1) ?: 1
+    val maxValue = (planned + done).maxOrNull() ?: 0
+    if (maxValue <= 0) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(96.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "No 7-day history yet",
+                style = t.meta.copy(fontSize = 11.5.sp, color = c.textMuted)
+            )
+        }
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,

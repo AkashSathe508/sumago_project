@@ -67,85 +67,64 @@ fun Screen29OfflineQueue(
             .background(c.background)
             .safeTopInset()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 20.dp, top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(c.surface)
-                    .border(1.dp, c.border, CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = AppIcons.ChevronLeft,
-                    contentDescription = "Back",
-                    tint = c.ink,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Text(
-                text = "Pending uploads",
-                style = t.cardTitle.copy(fontSize = 20.sp, fontWeight = FontWeight(700), color = c.ink),
-                modifier = Modifier.weight(1f)
-            )
-            if (isOffline) {
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 30.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(c.warningBg)
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Offline",
-                        style = t.meta.copy(fontSize = 11.5.sp, fontWeight = FontWeight(600), color = c.warningText)
-                    )
+        com.sumago.fieldwork.ui.components.BackTopBar(
+            title = "Pending uploads",
+            onBack = onBack,
+            trailing = {
+                if (isOffline) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 30.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(c.warningBg)
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Offline",
+                            style = t.meta.copy(fontSize = 11.5.sp, fontWeight = FontWeight(600), color = c.warningText)
+                        )
+                    }
                 }
             }
-        }
+        )
 
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
         ) {
-            Spacer(Modifier.height(25.dp))      // bar -> banner
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(c.warningBg)
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Icon(
-                    imageVector = AppIcons.WifiOff,
-                    contentDescription = null,
-                    tint = c.warningText,
+            if (isOffline) {
+                Spacer(Modifier.height(25.dp))      // bar -> banner
+                Row(
                     modifier = Modifier
-                        .padding(top = 2.dp)
-                        .size(16.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "No network at this site",
-                        style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.warningText)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.warningBg)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = AppIcons.WifiOff,
+                        contentDescription = null,
+                        tint = c.warningText,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(16.dp)
                     )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = "Uploads start automatically when you are back online.",
-                        style = t.meta.copy(fontSize = 11.5.sp, color = c.warningText)
-                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "No network at this site",
+                            style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.warningText)
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "Uploads start automatically when you are back online.",
+                            style = t.meta.copy(fontSize = 11.5.sp, color = c.warningText)
+                        )
+                    }
                 }
             }
 
@@ -180,7 +159,7 @@ fun Screen29OfflineQueue(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                     color = c.surface,
                     border = BorderStroke(1.dp, c.border)
                 ) {
@@ -207,7 +186,7 @@ fun Screen29OfflineQueue(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border)
             ) {
@@ -238,35 +217,13 @@ fun Screen29OfflineQueue(
             Spacer(Modifier.height(24.dp))
         }
 
-        Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onTryUpload),
-                shape = RoundedCornerShape(16.dp),
-                color = c.surface,
-                border = BorderStroke(1.dp, c.border)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Refresh,
-                        contentDescription = null,
-                        tint = c.ink,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Try uploading now",
-                        style = t.rowTitle.copy(fontWeight = FontWeight(700), color = c.ink)
-                    )
-                }
-            }
+        Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+            com.sumago.fieldwork.ui.components.SecondaryButton(
+                text = "Try uploading now",
+                leadingIcon = AppIcons.Refresh,
+                enabled = !isOffline && queueCount > 0,
+                onClick = onTryUpload
+            )
         }
     }
 }

@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import com.sumago.fieldwork.ui.components.SumagoHaptics
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -208,21 +210,30 @@ private fun formatDuration(checkInAt: String?, checkOutAt: String?): String? {
     }.getOrNull()
 }
 
+private fun formatDistance(metres: Double?): String? {
+    if (metres == null || !metres.isFinite() || metres < 0.0) return null
+    return if (metres >= 1000.0) {
+        String.format(Locale.ENGLISH, "%.1f\u00A0km", metres / 1000.0)
+    } else {
+        "${metres.roundToInt()}\u00A0m"
+    }
+}
+
 private fun formatSiteDistance(session: SessionUi?): String? {
-    val metres = session?.checkInDistanceM
+    val dist = formatDistance(session?.checkInDistanceM)
     val limit = session?.siteRadiusM
     return when {
-        metres != null && limit != null -> "${metres.roundToInt()} m from site · limit $limit m"
-        metres != null -> "${metres.roundToInt()} m from site"
-        limit != null -> "Limit $limit m"
+        dist != null && limit != null -> "$dist from site · limit\u00A0$limit\u00A0m"
+        dist != null -> "$dist from site"
+        limit != null -> "Limit\u00A0$limit\u00A0m"
         else -> null
     }
 }
 
 /** Distance only, for the outside-reason headline: "312 m from site", or null when unknown. */
 private fun formatSiteMetres(session: SessionUi?): String? {
-    val metres = session?.checkInDistanceM ?: return null
-    return "${metres.roundToInt()} m from site"
+    val dist = formatDistance(session?.checkInDistanceM) ?: return null
+    return "$dist from site"
 }
 
 private fun homeSubtitle(session: SessionUi?): String? {
@@ -291,6 +302,10 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     var unsavedDirty by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var backProgress by remember { mutableFloatStateOf(0f) }
+    var backSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    // 0 = tab switch (fade), 1 = forward push, 2 = back pop
+    var lastNavKind by remember { mutableIntStateOf(0) }
+    val rootView = androidx.compose.ui.platform.LocalView.current
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -312,6 +327,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
         if (isManagerRole) FieldRepository.refreshTeamAttendance()
     }
     val attendanceStatus by FieldRepository.attendanceStatus.collectAsState()
+    val attendanceDetails by FieldRepository.attendanceDetails.collectAsState()
     val places by FieldRepository.places.collectAsState()
     val teamPoints by FieldRepository.teamPoints.collectAsState()
     // The device's own fix, used by the check-in and check-out calls. Null means no fix yet, and
@@ -337,10 +353,10 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
         out[0].toDouble()
     } else null
     fun liveDistanceLabel(): String? {
-        val m = liveDistanceM ?: return formatSiteDistance(session)
+        val dist = formatDistance(liveDistanceM) ?: return formatSiteDistance(session)
         val limit = session?.siteRadiusM
-        return if (limit != null) "${m.roundToInt()} m from site \u00b7 limit $limit m"
-        else "${m.roundToInt()} m from site"
+        return if (limit != null) "$dist from site · limit\u00A0$limit\u00A0m"
+        else "$dist from site"
     }
 
     // M1-06: a checked-in day always has the tracking service running, including after the process
@@ -381,11 +397,15 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     val reviewQueueRows by FieldRepository.reviewQueue.collectAsState()
     val reviewQueueError by FieldRepository.reviewQueueError.collectAsState()
     val selectedReview = reviewQueueRows.firstOrNull { it.workLogId == reviewLogId }
-    val sameDayReviews = reviewQueueRows.filter {
-        it.employeeId == selectedReview?.employeeId && it.workDate == selectedReview?.workDate
+    val selectedReviewGroup = when (selectedReview?.status) {
+        "submitted", "returned" -> reviewQueueRows.filter { it.status == "submitted" || it.status == "returned" }
+        "approved" -> reviewQueueRows.filter { it.status == "approved" }
+        else -> reviewQueueRows.filter {
+            it.employeeId == selectedReview?.employeeId && it.workDate == selectedReview?.workDate
+        }
     }
-    val submissionIndex = sameDayReviews.indexOfFirst { it.workLogId == selectedReview?.workLogId } + 1
-    val submissionTotal = sameDayReviews.size
+    val submissionIndex = (selectedReviewGroup.indexOfFirst { it.workLogId == selectedReview?.workLogId } + 1).coerceAtLeast(0)
+    val submissionTotal = selectedReviewGroup.size
     val avatarInitials = session?.initials ?: ""
 
     // Restore the stored session once per activity instance. Without this a theme change
@@ -405,10 +425,19 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
         android.util.Log.i("SumagoBoot", "step1 load stored session")
         // Load the persisted session into memory before deciding anything. Without this the
         // client has nothing to refresh and an existing session reads as "signed out".
-        runCatching {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.sumago.fieldwork.data.Supabase.client.auth.loadFromStorage()
-            }
+        val loadedStorage = runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.sumago.fieldwork.data.Supabase.client.auth.loadFromStorage()
+                    true
+                }
+            } ?: false
+        }.getOrDefault(false)
+        if (!loadedStorage) {
+            android.util.Log.i("SumagoBoot", "step1 loadFromStorage timed out -> offlineBoot")
+            offlineBoot = true
+            restoringSession = false
+            return@LaunchedEffect
         }
         android.util.Log.i("SumagoBoot", "step1b session probe")
         val beforeRefresh = runCatching {
@@ -526,6 +555,9 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                     FieldRepository.refreshAttendanceDates()
                     FieldRepository.refreshPlaces()
                     FieldRepository.refreshTeam()
+                    FieldRepository.refreshNotifications()
+                    if (isManagerRole) FieldRepository.refreshTeamAttendance()
+                    leaveRows = com.sumago.fieldwork.data.Session.loadLeaveRequests()
                 }
             }
         }
@@ -549,6 +581,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
 
     fun push(route: Route) {
         unsavedDirty = false
+        lastNavKind = 1
         activeStack().add(route)
     }
 
@@ -556,6 +589,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
         unsavedDirty = false
         val stack = activeStack()
         if (stack.size > 1) {
+            lastNavKind = 2
             val popped = stack.removeAt(stack.lastIndex)
             stateHolder.removeState("${currentTab.name}_${popped.key}")
         }
@@ -563,21 +597,29 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
 
     fun pop() {
         val current = activeStack().last()
-        if (unsavedDirty && (current == Route.WorkLogEntry || current == Route.AddPlanItem)) {
+        if (unsavedDirty && (current == Route.WorkLogEntry || current == Route.AddPlanItem ||
+                current == Route.LeaveRequest || current == Route.FieldMeeting)
+        ) {
             showDiscardDialog = true
         } else {
             popImmediate()
         }
     }
 
+    val tabHistory = remember { mutableStateListOf(BottomTab.Today) }
+
     fun switchTab(tab: BottomTab) {
         unsavedDirty = false
+        lastNavKind = 0
         if (tab == currentTab) {
             val stack = activeStack()
             while (stack.size > 1) {
-                stack.removeAt(stack.lastIndex)
+                val popped = stack.removeAt(stack.lastIndex)
+                stateHolder.removeState("${currentTab.name}_${popped.key}")
             }
         } else {
+            tabHistory.remove(tab)
+            tabHistory.add(tab)
             currentTab = tab
         }
     }
@@ -586,6 +628,8 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
         unsavedDirty = false
         authRoute = null
         currentTab = BottomTab.Today
+        tabHistory.clear()
+        tabHistory.add(BottomTab.Today)
         tabStacks.forEach { (tab, stack) ->
             val root = when (tab) {
                 BottomTab.Today -> Route.HomeToday
@@ -594,12 +638,17 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                 BottomTab.Map -> Route.TeamOnMap
                 BottomTab.More -> Route.ProfileSettings
             }
+            stack.forEach { stateHolder.removeState("${tab.name}_${it.key}") }
             stack.clear()
             stack.add(root)
         }
     }
 
-    val slidePx = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val slidePx = with(LocalDensity.current) { 28.dp.roundToPx() }
+    val backTranslatePx = with(LocalDensity.current) { 36.dp.toPx() }
+    val backShadowPx = with(LocalDensity.current) { 12.dp.toPx() }
+    val appBg = FieldWorkTheme.colors.background
+    val appScrim = FieldWorkTheme.colors.scrim
 
     val currentAuth = authRoute
     if (restoringSession || offlineBoot) {
@@ -636,11 +685,15 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                 if (offlineBoot) {
                     Text(
                         text = "Can't reach Sumago right now",
-                        style = FieldWorkTheme.type.support.copy(color = rc.textMuted)
+                        // Splash background is always light blue #B8DDFA, so use dark ink in both themes.
+                        style = FieldWorkTheme.type.support.copy(color = androidx.compose.ui.graphics.Color(0xFF3D4E68))
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
                     androidx.compose.material3.TextButton(onClick = { bootAttempt++ }) {
-                        Text(text = "Try again", style = FieldWorkTheme.type.rowTitle.copy(color = rc.accent))
+                        Text(
+                            text = "Try again",
+                            style = FieldWorkTheme.type.rowTitle.copy(color = androidx.compose.ui.graphics.Color(0xFF1D6EA8))
+                        )
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
                 }
@@ -650,19 +703,61 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     }
 
     if (currentAuth != null) {
-        BackHandler(enabled = currentAuth != Route.SignInPassword) {
-            authRoute = Route.SignInPassword
+        var authBackProgress by remember { mutableFloatStateOf(0f) }
+        var authBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+        PredictiveBackHandler(enabled = currentAuth != Route.SignInPassword) { events ->
+            var started = false
+            try {
+                events.collect { event: BackEventCompat ->
+                    if (!started) {
+                        started = true
+                        com.sumago.fieldwork.ui.components.SumagoHaptics.gestureStart(rootView)
+                    }
+                    authBackEdge = event.swipeEdge
+                    authBackProgress = if (animationsOn) event.progress else 0f
+                }
+                authBackProgress = 0f
+                authRoute = Route.SignInPassword
+            } catch (_: CancellationException) {
+                authBackProgress = 0f
+            }
         }
-        AnimatedContent(
-            targetState = currentAuth,
-            transitionSpec = {
-                (fadeIn(SumagoMotion.standardSpec(animationsOn)) +
-                    slideInHorizontally(SumagoMotion.standardSpec(animationsOn)) { slidePx }) togetherWith
-                    (fadeOut(SumagoMotion.exitSpec(animationsOn)) +
-                        slideOutHorizontally(SumagoMotion.exitSpec(animationsOn)) { -slidePx })
-            },
-            label = "auth"
-        ) { route ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(appBg)
+        ) {
+            if (authBackProgress > 0.001f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(appScrim.copy(alpha = 0.2f * authBackProgress))
+                )
+            }
+            AnimatedContent(
+                targetState = currentAuth,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(appBg)
+                    .graphicsLayer {
+                        val p = authBackProgress
+                        val s = 1f - (p * 0.08f)
+                        scaleX = s
+                        scaleY = s
+                        val dir = if (authBackEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                        translationX = dir * p * backTranslatePx
+                        shadowElevation = p * backShadowPx
+                        shape = RoundedCornerShape((p * 28f).dp)
+                        clip = p > 0.001f
+                    },
+                transitionSpec = {
+                    (fadeIn(SumagoMotion.standardSpec(animationsOn)) +
+                        slideInHorizontally(SumagoMotion.standardSpec(animationsOn)) { slidePx }) togetherWith
+                        (fadeOut(SumagoMotion.exitSpec(animationsOn)) +
+                            slideOutHorizontally(SumagoMotion.exitSpec(animationsOn)) { -slidePx / 3 })
+                },
+                label = "auth"
+            ) { route ->
             when (route) {
                 Route.OtpLogin -> Screen01OtpLogin(
                     onVerify = { authRoute = Route.SignInPassword },
@@ -684,25 +779,38 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                 else -> {}
             }
         }
+        }
         return
     }
 
     val stack = activeStack()
     val currentRoute = stack.last()
 
-    // Predictive back with progress scale/offset and unsaved-form guard (Item 12).
-    PredictiveBackHandler(enabled = stack.size > 1 || currentTab != BottomTab.Today) { events ->
+    // Predictive back: only enabled when there is somewhere to go and no discard dialog is open.
+    PredictiveBackHandler(enabled = !showDiscardDialog && (stack.size > 1 || tabHistory.size > 1 || currentTab != BottomTab.Today)) { events ->
+        var started = false
         try {
             events.collect { event: BackEventCompat ->
+                if (!started) {
+                    started = true
+                    com.sumago.fieldwork.ui.components.SumagoHaptics.gestureStart(rootView)
+                }
+                backSwipeEdge = event.swipeEdge
                 backProgress = if (animationsOn) event.progress else 0f
             }
             backProgress = 0f
-            // Back always lands on Today, whatever screen or tab it came from.
-            val here = activeStack().last()
-            if (unsavedDirty && (here == Route.WorkLogEntry || here == Route.AddPlanItem)) {
-                showDiscardDialog = true
-            } else {
-                resetToHome()
+            val active = activeStack()
+            if (active.size > 1) {
+                pop()
+            } else if (tabHistory.size > 1) {
+                lastNavKind = 2
+                tabHistory.removeAt(tabHistory.lastIndex)
+                currentTab = tabHistory.last()
+            } else if (currentTab != BottomTab.Today) {
+                lastNavKind = 2
+                tabHistory.clear()
+                tabHistory.add(BottomTab.Today)
+                currentTab = BottomTab.Today
             }
         } catch (_: CancellationException) {
             backProgress = 0f
@@ -718,7 +826,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
             confirmButton = {
                 TextButton(onClick = {
                     showDiscardDialog = false
-                    resetToHome()
+                    popImmediate()
                 }) {
                     Text("Discard", color = FieldWorkTheme.colors.error)
                 }
@@ -732,6 +840,12 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     }
 
     var leaveSubmitting by remember { mutableStateOf(false) }
+    var workLogSubmitting by remember { mutableStateOf(false) }
+    var pendingOutsideSelfieFile by remember { mutableStateOf<java.io.File?>(null) }
+    var selectedPlace by remember { mutableStateOf<FieldRepository.PlaceRow?>(null) }
+    var pickingPlaceForForm by remember { mutableStateOf(false) }
+    var photoTargetWorkLogId by remember { mutableStateOf<String?>(null) }
+    var selectedPlanItemIdForLog by remember { mutableStateOf<String?>(null) }
     // The selected Plan day. One piece of state: the header, the list filter, the chip
     // highlight and the save target all read it.
     // One piece of state for the day: today, from one place.
@@ -745,25 +859,58 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
 
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(appBg)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(appBg)
+        ) {
+            // Only the screen content shrinks/slides on predictive back; the bottom bar stays anchored.
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .graphicsLayer {
-                        val s = 1f - (backProgress * 0.04f)
-                        scaleX = s
-                        scaleY = s
-                        translationX = backProgress * 24f
-                    }
+                    .background(appBg)
             ) {
+                if (backProgress > 0.001f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(appScrim.copy(alpha = 0.22f * backProgress))
+                    )
+                }
                 AnimatedContent(
                     targetState = currentRoute,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = backProgress
+                            val s = 1f - (p * 0.08f)
+                            scaleX = s
+                            scaleY = s
+                            val dir = if (backSwipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                            translationX = dir * p * backTranslatePx
+                            shadowElevation = p * backShadowPx
+                            shape = RoundedCornerShape((p * 28f).dp)
+                            clip = p > 0.001f
+                        }
+                        .background(appBg),
                     transitionSpec = {
-                        (fadeIn(SumagoMotion.standardSpec(animationsOn)) +
-                            slideInHorizontally(SumagoMotion.standardSpec(animationsOn)) { slidePx }) togetherWith
-                            (fadeOut(SumagoMotion.exitSpec(animationsOn)) +
-                                slideOutHorizontally(SumagoMotion.exitSpec(animationsOn)) { -slidePx })
+                        when (lastNavKind) {
+                            1 -> (slideInHorizontally(SumagoMotion.standardSpec(animationsOn)) { slidePx } +
+                                fadeIn(SumagoMotion.standardSpec(animationsOn))) togetherWith
+                                (slideOutHorizontally(SumagoMotion.exitSpec(animationsOn)) { -slidePx / 2 } +
+                                    fadeOut(SumagoMotion.exitSpec(animationsOn)))
+                            2 -> (slideInHorizontally(SumagoMotion.standardSpec(animationsOn)) { -slidePx / 2 } +
+                                fadeIn(SumagoMotion.standardSpec(animationsOn))) togetherWith
+                                (slideOutHorizontally(SumagoMotion.exitSpec(animationsOn)) { slidePx } +
+                                    fadeOut(SumagoMotion.exitSpec(animationsOn)))
+                            else -> fadeIn(SumagoMotion.microSpec(animationsOn)) togetherWith
+                                fadeOut(SumagoMotion.microSpec(animationsOn))
+                        }
                     },
                     label = "route"
                 ) { route ->
@@ -809,6 +956,15 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 avatarInitials = avatarInitials,
                                 // No fix, no check-in: the button says why instead of failing later.
                                 locationAvailable = fixUsable,
+                                deviceLocationOff = !deviceLocationOn,
+                                onOpenLocationSettings = {
+                                    runCatching {
+                                        appContext.startActivity(
+                                            android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                },
                                 onLocationUnavailable = {
                                     scope.launch {
                                         snackbarHostState.showSnackbar(
@@ -822,12 +978,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 onAvatarClick = { switchTab(BottomTab.More) },
                                 onPlanClick = { switchTab(BottomTab.Plan) },
                                 onPlacesClick = { push(Route.Places) },
-                                // Attendance lives under More in the product, so the tab bar
-                                // follows the screen instead of staying on Today.
-                                onAttendanceClick = {
-                                    switchTab(BottomTab.More)
-                                    push(Route.AttendanceCalendar)
-                                },
+                                onAttendanceClick = { push(Route.AttendanceCalendar) },
                                 onLeaveClick = { push(Route.LeaveList) },
                                 onPlanItemClick = { push(Route.WorkLogEntry) }
                             )
@@ -837,16 +988,19 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 siteDistance = liveDistanceLabel(),
                                 distanceMetres = liveDistanceM ?: session?.checkInDistanceM,
                                 radiusMetres = session?.siteRadiusM,
+                                accuracyMetres = deviceFix?.accuracyM?.toDouble(),
                                 onClose = { pop() },
                                 onSelfieReady = { file ->
                                     scope.launch {
                                         val f = if (fixUsable) deviceFix else null
                                         if (f == null) {
+                                            SumagoHaptics.reject(rootView)
                                             snackbarHostState.showSnackbar("No location fix yet. Move into the open and try again.")
                                         } else {
                                             val upload = com.sumago.fieldwork.data.FieldWrites.uploadSelfie(file)
                                             val path = upload.getOrNull()
                                             if (path == null) {
+                                                SumagoHaptics.reject(rootView)
                                                 snackbarHostState.showSnackbar(
                                                     "Could not upload the photo: " + (upload.exceptionOrNull()?.message ?: "unknown error")
                                                 )
@@ -859,11 +1013,13 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                                     outsideReason = null
                                                 )
                                                 if (res.isSuccess) {
+                                                    SumagoHaptics.confirm(rootView)
                                                     Session.refresh()
                                                     com.sumago.fieldwork.data.LocationTrackingService
                                                         .start(appContext)
                                                     push(Route.CheckInConfirmed)
                                                 } else {
+                                                    SumagoHaptics.reject(rootView)
                                                     val rawMsg = res.exceptionOrNull()?.message ?: ""
                                                     // One check-in per day: when the server says the day already has one,
                                                     // show the finished day instead of putting a sentence in a slot.
@@ -878,7 +1034,10 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                         }
                                     }
                                 },
-                                onOutsideAction = { push(Route.CheckInOutsideReason) }
+                                onOutsideAction = { file ->
+                                    pendingOutsideSelfieFile = file
+                                    push(Route.CheckInOutsideReason)
+                                }
                             )
 
                             Route.CheckOutHours -> Screen04CheckOutHours(
@@ -896,9 +1055,10 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 onBack = { pop() },
                                 onCheckOut = {
                                     scope.launch {
-                                        val f = deviceFix
+                                        val f = if (fixUsable) deviceFix else null
                                         if (f == null) {
-                                            snackbarHostState.showSnackbar("No location fix yet. Move into the open and try again.")
+                                            SumagoHaptics.reject(rootView)
+                                            snackbarHostState.showSnackbar("Location is off or no fix yet. Turn it on and try again.")
                                         } else {
                                             val res = com.sumago.fieldwork.data.FieldWrites.checkOut(
                                                 latitude = f.latitude,
@@ -906,11 +1066,13 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                                 accuracyM = f.accuracyM.toDouble()
                                             )
                                             if (res.isSuccess) {
+                                                SumagoHaptics.confirm(rootView)
                                                 com.sumago.fieldwork.data.LocationTrackingService
                                                     .stop(appContext)
                                                 Session.refresh()
                                                 pop()
                                             } else {
+                                                SumagoHaptics.reject(rootView)
                                                 snackbarHostState.showSnackbar(writeError(res.exceptionOrNull()))
                                             }
                                         }
@@ -956,12 +1118,13 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                         timeRange = listOfNotNull(
                                             formatClock(row.startedAt),
                                             formatClock(row.endedAt)
-                                        ).joinToString(" – "),
+                                        ).distinct().joinToString(" – "),
                                         place = null,
                                         body = row.body,
                                         photoCount = 0,
                                         footerLeft = if (row.planItemId != null) "Linked to plan" else null,
-                                        reviewerNote = row.reviewNote
+                                        reviewerNote = row.reviewNote,
+                                        workDate = row.startedAt?.take(10)
                                     )
                                 },
                                 workDate = formatWorkDate(session?.workDate),
@@ -978,12 +1141,60 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                             Route.WorkLogEntry -> Screen07WorkLogEntry(
                                 planItems = plans,
                                 managerName = session?.managerName,
+                                initialPlanItemId = selectedPlanItemIdForLog,
+                                submitting = workLogSubmitting,
                                 onDirtyChange = { unsavedDirty = it },
-                                onBack = { pop() },
-                                onSubmit = {
-                                    FieldRepository.enqueue("work_log", "Work log entry")
-                                    unsavedDirty = false
-                                    popImmediate()
+                                onBack = {
+                                    selectedPlanItemIdForLog = null
+                                    pop()
+                                },
+                                onAddPhoto = {
+                                    photoTargetWorkLogId = workLogRows.firstOrNull {
+                                        it.status.equals("draft", ignoreCase = true) ||
+                                            it.status.equals("submitted", ignoreCase = true)
+                                    }?.id
+                                    push(Route.PhotoCapture)
+                                },
+                                onMeetingClick = { push(Route.FieldMeeting) },
+                                onSubmit = { planItemId, title, bodyText, hoursMinutes, result ->
+                                    scope.launch {
+                                        workLogSubmitting = true
+                                        try {
+                                            val end = java.time.OffsetDateTime.now()
+                                            val start = end.minusMinutes(hoursMinutes.toLong())
+                                            val fullBody = "$bodyText\nResult: $result"
+                                            val res = com.sumago.fieldwork.data.FieldWrites.saveWorkLog(
+                                                title = title,
+                                                body = fullBody,
+                                                planItemId = planItemId,
+                                                startedAt = start.toString(),
+                                                endedAt = end.toString()
+                                            )
+                                            if (res.isSuccess) {
+                                                SumagoHaptics.confirm(rootView)
+                                                FieldRepository.refreshWorkLogs()
+                                                selectedPlanItemIdForLog = null
+                                                unsavedDirty = false
+                                                popImmediate()
+                                            } else {
+                                                SumagoHaptics.reject(rootView)
+                                                val err = res.exceptionOrNull()
+                                                val isNetwork = err is java.io.IOException ||
+                                                    err?.cause is java.io.IOException
+                                                if (isNetwork) {
+                                                    FieldRepository.enqueue("work_log", title)
+                                                    snackbarHostState.showSnackbar("Saved offline. Will upload when online.")
+                                                    selectedPlanItemIdForLog = null
+                                                    unsavedDirty = false
+                                                    popImmediate()
+                                                } else {
+                                                    snackbarHostState.showSnackbar(writeError(err))
+                                                }
+                                            }
+                                        } finally {
+                                            workLogSubmitting = false
+                                        }
+                                    }
                                 }
                             )
 
@@ -1015,6 +1226,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
 
                             Route.LiveLocationMyDay -> Screen09LiveLocationMyDay(
                                 checkInTime = formatClock(session?.checkInAt),
+                                checkOutTime = formatClock(session?.checkOutAt),
                                 siteName = session?.siteName,
                                 siteLat = session?.siteLat,
                                 siteLon = session?.siteLon,
@@ -1055,7 +1267,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 hoursLabel = hoursBetween(selectedReview?.startedAt, selectedReview?.endedAt),
                                 status = selectedReview?.status?.replaceFirstChar { it.uppercaseChar() } ?: "Submitted",
                                 timeRange = selectedReview?.let { r ->
-                                    listOfNotNull(formatClock(r.startedAt), formatClock(r.endedAt)).joinToString(" - ")
+                                    listOfNotNull(formatClock(r.startedAt), formatClock(r.endedAt)).distinct().joinToString(" – ")
                                 },
                                 logs = selectedReview?.let { r ->
                                     listOf(
@@ -1079,11 +1291,12 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                         scope.launch {
                                             val res = com.sumago.fieldwork.data.FieldWrites.reviewWorkLog(logId, "returned", note)
                                             if (res.isSuccess) {
+                                                SumagoHaptics.confirm(rootView)
                                                 FieldRepository.refreshWorkLogs()
-                                                FieldRepository.refreshReviewQueue()
                                                 FieldRepository.refreshReviewQueue()
                                                 pop()
                                             } else {
+                                                SumagoHaptics.reject(rootView)
                                                 snackbarHostState.showSnackbar(
                                                     "Could not return: " + (res.exceptionOrNull()?.message ?: "unknown error")
                                                 )
@@ -1101,11 +1314,12 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                         scope.launch {
                                             val res = com.sumago.fieldwork.data.FieldWrites.reviewWorkLog(logId, "approved", note)
                                             if (res.isSuccess) {
+                                                SumagoHaptics.confirm(rootView)
                                                 FieldRepository.refreshWorkLogs()
-                                                FieldRepository.refreshReviewQueue()
                                                 FieldRepository.refreshReviewQueue()
                                                 pop()
                                             } else {
+                                                SumagoHaptics.reject(rootView)
                                                 snackbarHostState.showSnackbar(
                                                     "Could not approve: " + (res.exceptionOrNull()?.message ?: "unknown error")
                                                 )
@@ -1118,6 +1332,43 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                             Route.Reports -> Screen12Reports(
                                 isLoading = isRefreshing,
                                 avatarInitials = avatarInitials,
+                                rows = attendanceDetails.values
+                                    .sortedByDescending { it.workDate }
+                                    .take(30)
+                                    .map { d ->
+                                        val st = (d.status ?: "unknown").replace('_', ' ')
+                                            .replaceFirstChar { it.uppercase() }
+                                        val hrs = formatHoursLabel(d.hours) ?: "—"
+                                        val pct = if (d.hours != null) ((d.hours / 9.0) * 100.0).roundToInt().coerceIn(0, 100) else 0
+                                        com.sumago.fieldwork.ui.screens.ReportRowUi(
+                                            id = d.workDate,
+                                            name = formatIsoDay(d.workDate) ?: d.workDate,
+                                            metaLine = "$st · $hrs",
+                                            percent = pct
+                                        )
+                                    },
+                                workRows = workLogRows.take(30).map { w ->
+                                    val st = w.status.replaceFirstChar { it.uppercase() }
+                                    val dt = w.startedAt?.take(10)?.let { formatIsoDay(it) ?: it } ?: ""
+                                    com.sumago.fieldwork.ui.screens.ReportRowUi(
+                                        id = w.id,
+                                        name = w.title.ifBlank { "Work log" },
+                                        metaLine = listOf(dt, st).filter { it.isNotBlank() }.joinToString(" · "),
+                                        percent = 0
+                                    )
+                                },
+                                hoursRows = attendanceHours.entries
+                                    .sortedByDescending { it.key }
+                                    .take(30)
+                                    .map { (date, h) ->
+                                        val pct = if (h != null) ((h / 9.0) * 100.0).roundToInt().coerceIn(0, 100) else 0
+                                        com.sumago.fieldwork.ui.screens.ReportRowUi(
+                                            id = date,
+                                            name = formatIsoDay(date) ?: date,
+                                            metaLine = formatHoursLabel(h) ?: "Open day",
+                                            percent = pct
+                                        )
+                                    },
                                 onAvatarClick = { switchTab(BottomTab.More) },
                                 onExportClick = {
                                     scope.launch {
@@ -1130,10 +1381,11 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                                     (res.exceptionOrNull()?.message ?: "unknown error")
                                             )
                                         } else {
+                                            val attLabel = if (out.attendanceRows == 1) "1 attendance row" else "${out.attendanceRows} attendance rows"
+                                            val logLabel = if (out.workLogRows == 1) "1 work log" else "${out.workLogRows} work logs"
+                                            SumagoHaptics.confirm(rootView)
                                             snackbarHostState.showSnackbar(
-                                                "Report saved: " + out.file.absolutePath +
-                                                    " (" + out.attendanceRows + " attendance rows, " +
-                                                    out.workLogRows + " work logs)"
+                                                "Report ready: ${out.file.name} ($attLabel, $logLabel)"
                                             )
                                             // Hand the file out of the app: the document says
                                             // download as Excel, so the sheet has to be able to
@@ -1183,24 +1435,32 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 casualLeft = session?.casualLeft,
                                 casualTotal = session?.casualTotal,
                                 submitting = leaveSubmitting,
+                                onDirtyChange = { unsavedDirty = it },
                                 onBack = { pop() },
                                 onSubmit = { from, to, type, reason ->
                                     scope.launch {
                                         leaveSubmitting = true
-                                        val res = com.sumago.fieldwork.data.FieldWrites.saveLeave(
-                                            fromDate = from,
-                                            toDate = to,
-                                            leaveType = type,
-                                            reason = reason
-                                        )
-                                        leaveSubmitting = false
-                                        if (res.isSuccess) {
-                                            snackbarHostState.showSnackbar("Leave request sent to your manager")
-                                            popImmediate()
-                                        } else {
-                                            snackbarHostState.showSnackbar(
-                                                "Could not send: " + (res.exceptionOrNull()?.message ?: "unknown error")
+                                        try {
+                                            val res = com.sumago.fieldwork.data.FieldWrites.saveLeave(
+                                                fromDate = from,
+                                                toDate = to,
+                                                leaveType = type,
+                                                reason = reason
                                             )
+                                            if (res.isSuccess) {
+                                                SumagoHaptics.confirm(rootView)
+                                                leaveRows = com.sumago.fieldwork.data.Session.loadLeaveRequests()
+                                                unsavedDirty = false
+                                                snackbarHostState.showSnackbar("Leave request sent to your manager")
+                                                popImmediate()
+                                            } else {
+                                                SumagoHaptics.reject(rootView)
+                                                snackbarHostState.showSnackbar(
+                                                    "Could not send: " + (res.exceptionOrNull()?.message ?: "unknown error")
+                                                )
+                                            }
+                                        } finally {
+                                            leaveSubmitting = false
                                         }
                                     }
                                 }
@@ -1208,6 +1468,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
 
                             Route.ProfileSettings -> Screen14ProfileSettings(
                                 session = session,
+                                hasUnreadNotifications = unreadCount > 0,
                                 isManager = !session?.role.isNullOrBlank() &&
                                     !session.role.equals("employee", ignoreCase = true),
                                 onTeamMapClick = { switchTab(BottomTab.Map) },
@@ -1221,9 +1482,20 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 onPendingUploadsClick = { push(Route.OfflineQueue) },
                                 onNotificationsClick = { push(Route.Notifications) },
                                 onChangePasswordClick = { push(Route.ChangePassword) },
+                                onHelpClick = {
+                                    scope.launch {
+                                        val mgr = session?.managerName
+                                        snackbarHostState.showSnackbar(
+                                            if (!mgr.isNullOrBlank()) "Contact your manager ($mgr) or admin for support."
+                                            else "Contact your manager or Sumago admin for support."
+                                        )
+                                    }
+                                },
                                 onSignOutClick = {
-                                    scope.launch { Session.signOut() }
-                                    authRoute = Route.SignInPassword
+                                    scope.launch {
+                                        Session.signOut(appContext)
+                                        authRoute = Route.SignInPassword
+                                    }
                                 }
                             )
 
@@ -1235,45 +1507,79 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                     scope.launch {
                                         pwdSaving = true
                                         pwdError = null
-                                        val res = Session.changePassword(pw)
-                                        pwdSaving = false
-                                        if (res.isSuccess) {
-                                            snackbarHostState.showSnackbar("Password changed")
-                                            pop()
-                                        } else {
-                                            pwdError = res.exceptionOrNull()?.message ?: "Could not change the password"
+                                        try {
+                                            val res = Session.changePassword(pw)
+                                            if (res.isSuccess) {
+                                                SumagoHaptics.confirm(rootView)
+                                                snackbarHostState.showSnackbar("Password changed")
+                                                pop()
+                                            } else {
+                                                SumagoHaptics.reject(rootView)
+                                                pwdError = res.exceptionOrNull()?.message ?: "Could not change the password"
+                                            }
+                                        } finally {
+                                            pwdSaving = false
                                         }
                                     }
                                 }
                             )
 
                             Route.CheckInOutsideReason -> Screen15CheckInOutsideReason(
-                                distanceLabel = formatSiteMetres(session),
-                                onConfirmOutside = {
+                                distanceLabel = liveDistanceLabel() ?: formatSiteMetres(session),
+                                onConfirmOutside = { reason ->
                                     scope.launch {
-                                        val f = deviceFix
-                                        if (f == null) {
-                                            snackbarHostState.showSnackbar("No location fix yet. Move into the open and try again.")
-                                        } else {
-                                            val res = com.sumago.fieldwork.data.FieldWrites.checkIn(
-                                                latitude = f.latitude,
-                                                longitude = f.longitude,
-                                                accuracyM = f.accuracyM.toDouble(),
-                                                photoPath = "",
-                                                outsideReason = "Outside site radius"
-                                            )
-                                            if (res.isSuccess) {
-                                                Session.refresh()
-                                                com.sumago.fieldwork.data.LocationTrackingService
-                                                    .start(appContext)
-                                                push(Route.CheckInConfirmed)
-                                            } else {
-                                                snackbarHostState.showSnackbar(writeError(res.exceptionOrNull()))
+                                        val f = if (fixUsable) deviceFix else null
+                                        val selfie = pendingOutsideSelfieFile
+                                        when {
+                                            f == null -> {
+                                                SumagoHaptics.reject(rootView)
+                                                snackbarHostState.showSnackbar(
+                                                    "No location fix yet. Move into the open and try again."
+                                                )
+                                            }
+                                            selfie == null -> {
+                                                SumagoHaptics.reject(rootView)
+                                                snackbarHostState.showSnackbar(
+                                                    "Take a selfie first before checking in outside."
+                                                )
+                                            }
+                                            else -> {
+                                                val upload = com.sumago.fieldwork.data.FieldWrites.uploadSelfie(selfie)
+                                                val path = upload.getOrNull()
+                                                if (path == null) {
+                                                    SumagoHaptics.reject(rootView)
+                                                    snackbarHostState.showSnackbar(
+                                                        "Could not upload the photo: " +
+                                                            (upload.exceptionOrNull()?.message ?: "unknown error")
+                                                    )
+                                                } else {
+                                                    val res = com.sumago.fieldwork.data.FieldWrites.checkIn(
+                                                        latitude = f.latitude,
+                                                        longitude = f.longitude,
+                                                        accuracyM = f.accuracyM.toDouble(),
+                                                        photoPath = path,
+                                                        outsideReason = reason
+                                                    )
+                                                    if (res.isSuccess) {
+                                                        SumagoHaptics.confirm(rootView)
+                                                        pendingOutsideSelfieFile = null
+                                                        Session.refresh()
+                                                        com.sumago.fieldwork.data.LocationTrackingService
+                                                            .start(appContext)
+                                                        push(Route.CheckInConfirmed)
+                                                    } else {
+                                                        SumagoHaptics.reject(rootView)
+                                                        snackbarHostState.showSnackbar(writeError(res.exceptionOrNull()))
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 },
-                                onCancel = { pop() }
+                                onCancel = {
+                                    pendingOutsideSelfieFile = null
+                                    pop()
+                                }
                             )
 
                             Route.CheckInConfirmed -> Screen16CheckInConfirmed(
@@ -1284,18 +1590,27 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 nextPlanItem = plans.firstOrNull(),
                                 onStartDay = { resetToHome() },
                                 onReviewPlan = {
-                                    pop()
+                                    // Clear Today stack back to HomeToday before jumping to Plan.
+                                    tabStacks.getValue(BottomTab.Today).apply {
+                                        clear()
+                                        add(Route.HomeToday)
+                                    }
                                     switchTab(BottomTab.Plan)
                                 }
                             )
 
                             Route.PhotoCapture -> Screen17PhotoCapture(
                                 siteName = session?.siteName,
+                                accuracyM = if (fixUsable) deviceFix?.accuracyM?.toDouble() else null,
                                 onClose = { pop() },
                                 onPhotoReady = { file ->
                                     scope.launch {
-                                        val logId = reviewLogId
+                                        val logId = photoTargetWorkLogId ?: workLogRows.firstOrNull {
+                                            it.status.equals("draft", ignoreCase = true) ||
+                                                it.status.equals("submitted", ignoreCase = true)
+                                        }?.id
                                         if (logId == null) {
+                                            SumagoHaptics.reject(rootView)
                                             snackbarHostState.showSnackbar(
                                                 "Save a work log first: a photo has to belong to one."
                                             )
@@ -1304,13 +1619,15 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                                 .uploadSelfie(file)
                                             val path = up.getOrNull()
                                             if (path == null) {
+                                                SumagoHaptics.reject(rootView)
                                                 snackbarHostState.showSnackbar(
                                                     "Photo upload failed: " +
                                                         (up.exceptionOrNull()?.message ?: "unknown error")
                                                 )
                                             } else {
-                                                val lat = deviceFix?.latitude
-                                                val lon = deviceFix?.longitude
+                                                val usable = if (fixUsable) deviceFix else null
+                                                val lat = usable?.latitude
+                                                val lon = usable?.longitude
                                                 val res = com.sumago.fieldwork.data.FieldWrites
                                                     .saveWorkLogPhoto(
                                                         workLogId = logId,
@@ -1320,8 +1637,10 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                                         takenAt = java.time.OffsetDateTime.now().toString()
                                                     )
                                                 if (res.isSuccess) {
+                                                    SumagoHaptics.confirm(rootView)
                                                     pop()
                                                 } else {
+                                                    SumagoHaptics.reject(rootView)
                                                     snackbarHostState.showSnackbar(
                                                         "Photo saved to storage but the record failed: " +
                                                             (res.exceptionOrNull()?.message ?: "unknown error")
@@ -1351,24 +1670,42 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 saveLabel = if (planDate == todayIso)
                                     "Save to today's plan"
                                 else "Save to " + (formatIsoDay(planDate) ?: "the plan"),
-                                selectedPlaceName = session?.siteName,
+                                selectedPlaceName = selectedPlace?.name ?: session?.siteName,
                                 siteDistanceLabel = formatSiteMetres(session)?.replace(" from site", " away"),
-                                siteLat = session?.siteLat,
-                                siteLon = session?.siteLon,
+                                siteLat = selectedPlace?.lat ?: session?.siteLat,
+                                siteLon = selectedPlace?.lon ?: session?.siteLon,
                                 onDirtyChange = { unsavedDirty = it },
-                                onBack = { pop() },
-                                onChangePlace = { push(Route.Places) },
-                                onSave = { title, note ->
+                                onBack = {
+                                    selectedPlace = null
+                                    pop()
+                                },
+                                onChangePlace = {
+                                    pickingPlaceForForm = true
+                                    push(Route.Places)
+                                },
+                                onSave = { title, note, plannedTime ->
                                     scope.launch {
+                                        val plannedAtIso = if (plannedTime.isNotBlank()) {
+                                            runCatching {
+                                                val ld = java.time.LocalDate.parse(planDate)
+                                                val lt = java.time.LocalTime.parse(plannedTime)
+                                                ld.atTime(lt).atZone(java.time.ZoneId.of("Asia/Kolkata"))
+                                                    .toOffsetDateTime().toString()
+                                            }.getOrNull()
+                                        } else null
                                         val res = com.sumago.fieldwork.data.FieldWrites.savePlanItem(
                                             title = if (note.isBlank()) title else title + " — " + note,
-                                            workDate = planDate
+                                            workDate = planDate,
+                                            plannedAt = plannedAtIso
                                         )
                                         if (res.isSuccess) {
+                                            SumagoHaptics.confirm(rootView)
                                             FieldRepository.refreshPlans()
+                                            selectedPlace = null
                                             unsavedDirty = false
                                             popImmediate()
                                         } else {
+                                            SumagoHaptics.reject(rootView)
                                             snackbarHostState.showSnackbar(
                                                 "Could not save: " + (res.exceptionOrNull()?.message ?: "unknown error")
                                             )
@@ -1378,17 +1715,21 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                             )
 
                             Route.FieldMeeting -> Screen21FieldMeeting(
+                                onDirtyChange = { unsavedDirty = it },
                                 onBack = { pop() },
+                                onChangePlace = {
+                                    pickingPlaceForForm = true
+                                    push(Route.Places)
+                                },
                                 onSave = { peopleMet, placeText, topicsText, decisionsText, followUpText ->
-                                    // meeting_notes carries the whole record, structured; body keeps
-                                    // what came out of the meeting.
+                                    val resolvedPlace = placeText.ifBlank { selectedPlace?.name ?: session?.siteName ?: "" }
                                     val meetingNotes = buildString {
                                         appendLine(
                                             "People met: " +
                                                 if (peopleMet.isEmpty()) "none recorded"
                                                 else peopleMet.joinToString(", ")
                                         )
-                                        appendLine("Place: " + placeText.ifBlank { "not recorded" })
+                                        appendLine("Place: " + resolvedPlace.ifBlank { "not recorded" })
                                         appendLine("Topics: " + topicsText.ifBlank { "not recorded" })
                                         appendLine("Decisions: " + decisionsText.ifBlank { "not recorded" })
                                         append("Next follow-up: " + followUpText.ifBlank { "not recorded" })
@@ -1400,22 +1741,48 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                             meetingNotes = meetingNotes
                                         )
                                         if (res.isSuccess) {
-                                            pop()
+                                            SumagoHaptics.confirm(rootView)
+                                            FieldRepository.refreshWorkLogs()
+                                            if (followUpText.isNotBlank()) {
+                                                val followDate = followUpText.substringBefore(' ')
+                                                val followTime = followUpText.substringAfter(' ', "")
+                                                val followIso = if (followTime.isNotBlank()) {
+                                                    runCatching {
+                                                        java.time.LocalDate.parse(followDate)
+                                                            .atTime(java.time.LocalTime.parse(followTime))
+                                                            .atZone(java.time.ZoneId.of("Asia/Kolkata"))
+                                                            .toOffsetDateTime().toString()
+                                                    }.getOrNull()
+                                                } else null
+                                                com.sumago.fieldwork.data.FieldWrites.savePlanItem(
+                                                    title = "Follow-up: " + topicsText.ifBlank { "Field meeting" },
+                                                    workDate = followDate,
+                                                    plannedAt = followIso
+                                                )
+                                                FieldRepository.refreshPlans()
+                                            }
+                                            selectedPlace = null
+                                            unsavedDirty = false
+                                            popImmediate()
                                         } else {
+                                            SumagoHaptics.reject(rootView)
                                             snackbarHostState.showSnackbar(
                                                 "Could not save: " + (res.exceptionOrNull()?.message ?: "unknown error")
                                             )
                                         }
                                     }
                                 },
-                                selectedPlaceName = session?.siteName,
+                                selectedPlaceName = selectedPlace?.name ?: session?.siteName,
                                 siteDistanceLabel = formatSiteMetres(session)?.replace(" from site", " away"),
-                                siteLat = session?.siteLat,
-                                siteLon = session?.siteLon
+                                siteLat = selectedPlace?.lat ?: session?.siteLat,
+                                siteLon = selectedPlace?.lon ?: session?.siteLon
                             )
 
                             Route.Places -> Screen22Places(
-                                onBack = { pop() },
+                                onBack = {
+                                    pickingPlaceForForm = false
+                                    pop()
+                                },
                                 assignedCount = places.count { it.type == "client" },
                                 taggedCount = places.count { it.type != "client" },
                                 places = places.filter { it.type == "client" }.map {
@@ -1435,8 +1802,17 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                         recent = true
                                     )
                                 },
+                                hasUnreadNotifications = unreadCount > 0,
+                                onBellClick = { push(Route.Notifications) },
+                                onAvatarClick = { switchTab(BottomTab.More) },
                                 avatarInitials = avatarInitials,
-                                onPlaceClick = { pop() },
+                                onPlaceClick = { id ->
+                                    if (pickingPlaceForForm) {
+                                        selectedPlace = places.firstOrNull { it.id == id }
+                                        pickingPlaceForForm = false
+                                    }
+                                    pop()
+                                },
                                 onTagPlace = { push(Route.TagPlace) }
                             )
 
@@ -1450,8 +1826,11 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                             type = kind.lowercase()
                                         )
                                         if (res.isSuccess) {
+                                            SumagoHaptics.confirm(rootView)
+                                            FieldRepository.refreshPlaces()
                                             pop()
                                         } else {
+                                            SumagoHaptics.reject(rootView)
                                             snackbarHostState.showSnackbar(
                                                 "Could not save place: " + (res.exceptionOrNull()?.message ?: "unknown error")
                                             )
@@ -1464,28 +1843,41 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 siteName = session?.siteName
                             )
 
-                            Route.AttendanceDayDetail -> Screen24AttendanceDayDetail(
-                                onBack = { pop(); attendanceDayLabel = null; attendanceDayIso = null },
-                                dateLabel = attendanceDayLabel ?: formatWorkDate(session?.workDate),
-                                status = if (attendanceDayIso == null ||
-                                    attendanceDayIso == java.time.LocalDate.now().toString()
-                                ) checkInStatusLabel(session) else {
-                                    (attendanceStatus[attendanceDayIso] ?: "no_attendance")
-                                        .replace('_', ' ')
-                                        .replaceFirstChar { it.uppercase() }
-                                },
-                                rows = listOfNotNull(
-                                    formatClock(session?.checkInAt)?.let {
-                                        DayDetailRowUi("Check-in", session?.siteName ?: "", it)
+                            Route.AttendanceDayDetail -> {
+                                val targetIso = attendanceDayIso ?: session?.workDate ?: todayIso
+                                val isToday = targetIso == todayIso
+                                val detail = attendanceDetails[targetIso]
+                                val detailCheckIn = detail?.checkInAt ?: if (isToday) session?.checkInAt else null
+                                val detailCheckOut = detail?.checkOutAt ?: if (isToday) session?.checkOutAt else null
+                                val detailHours = detail?.hours?.let { formatHoursLabel(it) }
+                                    ?: formatDuration(detailCheckIn, detailCheckOut)
+                                val detailDist = detail?.distanceM?.let { "${it.roundToInt()} m from site" }
+                                Screen24AttendanceDayDetail(
+                                    onBack = { pop(); attendanceDayLabel = null; attendanceDayIso = null },
+                                    dateLabel = attendanceDayLabel ?: formatIsoDay(targetIso) ?: formatWorkDate(session?.workDate),
+                                    status = if (isToday) {
+                                        checkInStatusLabel(session)
+                                    } else {
+                                        (detail?.status ?: attendanceStatus[targetIso] ?: "no_attendance")
+                                            .replace('_', ' ')
+                                            .replaceFirstChar { it.uppercase() }
                                     },
-                                    formatClock(session?.checkOutAt)?.let {
-                                        DayDetailRowUi("Check-out", session?.siteName ?: "", it)
-                                    },
-                                    formatDuration(session?.checkInAt, session?.checkOutAt)?.let {
-                                        DayDetailRowUi("Hours worked", "", it)
-                                    }
+                                    rows = listOfNotNull(
+                                        formatClock(detailCheckIn)?.let {
+                                            DayDetailRowUi("Check-in", session?.siteName ?: "", it)
+                                        },
+                                        formatClock(detailCheckOut)?.let {
+                                            DayDetailRowUi("Check-out", session?.siteName ?: "", it)
+                                        },
+                                        detailHours?.let {
+                                            DayDetailRowUi("Hours worked", "", it)
+                                        },
+                                        detailDist?.let {
+                                            DayDetailRowUi("Distance at check-in", detail?.outsideReason ?: "Recorded GPS", it)
+                                        }
+                                    )
                                 )
-                            )
+                            }
 
                             Route.LeaveList -> Screen25LeaveList(
                                 onBack = { pop() },
@@ -1525,7 +1917,12 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 },
                                 queue = reviewQueueRows
                                     .filter { it.status == "submitted" || it.status == "returned" }
-                                    .map { r -> reviewQueueRowUi(r, "Submitted") },
+                                    .map { r ->
+                                        reviewQueueRowUi(
+                                            r,
+                                            if (r.status == "returned") "Returned" else "Submitted"
+                                        )
+                                    },
                                 reviewed = reviewQueueRows
                                     .filter { r ->
                                         r.status == "approved" && r.reviewedAt?.let { iso ->
@@ -1581,8 +1978,10 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                             scope.launch {
                                                 val res = com.sumago.fieldwork.data.FieldWrites.markNotificationsRead(unreadIds)
                                                 if (res.isSuccess) {
+                                                    SumagoHaptics.tick(rootView)
                                                     FieldRepository.refreshNotifications()
                                                 } else {
+                                                    SumagoHaptics.reject(rootView)
                                                     snackbarHostState.showSnackbar(
                                                         "Could not mark notifications read: " + writeError(res.exceptionOrNull())
                                                     )
@@ -1593,21 +1992,63 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 )
                             }
 
-                            Route.OfflineQueue -> Screen29OfflineQueue(
-                                lastSync = Session.lastSync,
-                                queuedActions = queuedActions,
-                                onBack = { pop() },
-                                onRetryUpload = {
-                                    scope.launch {
-                                        val flushed = FieldRepository.flushQueue()
-                                        FieldRepository.refreshPlans()
-                                        snackbarHostState.showSnackbar(
-                                            if (flushed == 0) "Nothing waiting to upload"
-                                            else "$flushed item(s) uploaded"
-                                        )
-                                    }
+                            Route.OfflineQueue -> {
+                                val cm = appContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                                    as? android.net.ConnectivityManager
+                                var online by remember {
+                                    mutableStateOf(
+                                        cm?.getNetworkCapabilities(cm.activeNetwork)?.let { c ->
+                                            c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                                                c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                                        } ?: false
+                                    )
                                 }
-                            )
+                                DisposableEffect(cm) {
+                                    if (cm == null) return@DisposableEffect onDispose { }
+                                    val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                                        override fun onAvailable(network: android.net.Network) { online = true }
+                                        override fun onLost(network: android.net.Network) { online = false }
+                                        override fun onCapabilitiesChanged(
+                                            network: android.net.Network,
+                                            caps: android.net.NetworkCapabilities
+                                        ) {
+                                            online = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                                                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                                        }
+                                    }
+                                    runCatching { cm.registerDefaultNetworkCallback(cb) }
+                                    onDispose { runCatching { cm.unregisterNetworkCallback(cb) } }
+                                }
+                                Screen29OfflineQueue(
+                                    lastSync = Session.lastSync,
+                                    queuedActions = queuedActions,
+                                    isOffline = !online,
+                                    onBack = { pop() },
+                                    onRetryUpload = {
+                                        scope.launch {
+                                            val flushed = FieldRepository.flushQueue()
+                                            val remaining = FieldRepository.queue.value.size
+                                            FieldRepository.refreshPlans()
+                                            val msg = when {
+                                                flushed > 0 && remaining == 0 -> {
+                                                    SumagoHaptics.confirm(rootView)
+                                                    if (flushed == 1) "1 item uploaded" else "$flushed items uploaded"
+                                                }
+                                                flushed > 0 -> {
+                                                    SumagoHaptics.tick(rootView)
+                                                    "$flushed uploaded, $remaining still waiting"
+                                                }
+                                                remaining > 0 -> {
+                                                    SumagoHaptics.reject(rootView)
+                                                    if (remaining == 1) "1 item could not upload" else "$remaining items could not upload"
+                                                }
+                                                else -> "Nothing waiting to upload"
+                                            }
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                    }
+                                )
+                            }
 
                             Route.OtpLogin, Route.SignInPassword -> {}
                         }

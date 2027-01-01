@@ -2,6 +2,7 @@ package com.sumago.fieldwork.data
 
 import android.content.Context
 import android.os.Environment
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.Dispatchers
@@ -35,14 +36,18 @@ object ReportExport {
             if (Session.current == null) {
                 throw IllegalStateException("Not signed in")
             }
+            val uid = Supabase.client.auth.currentUserOrNull()?.id
+                ?: throw IllegalStateException("Not signed in")
             val days = JSONArray(
                 Supabase.client.postgrest["field_attendance_days"].select {
+                    filter { eq("employee_id", uid) }
                     order("work_date", Order.DESCENDING)
                     limit(400)
                 }.data
             )
             val logs = JSONArray(
                 Supabase.client.postgrest["field_work_logs"].select {
+                    filter { eq("employee_id", uid) }
                     order("started_at", Order.DESCENDING)
                     limit(400)
                 }.data
@@ -73,7 +78,8 @@ object ReportExport {
                 }
                 val numStyle = wb.createCellStyle().apply { dataFormat = wb.createDataFormat().getFormat("0.00") }
                 val dateStyle = wb.createCellStyle().apply { dataFormat = wb.createDataFormat().getFormat("yyyy-mm-dd") }
-                val timeStyle = wb.createCellStyle().apply { dataFormat = wb.createDataFormat().getFormat("hh:mm") }
+                val timeStyle = wb.createCellStyle().apply { dataFormat = wb.createDataFormat().getFormat("HH:mm") }
+                val dateTimeStyle = wb.createCellStyle().apply { dataFormat = wb.createDataFormat().getFormat("yyyy-mm-dd HH:mm") }
 
                 var r = 0
                 fun rowAt(index: Int) = sheet.getRow(index) ?: sheet.createRow(index)
@@ -110,7 +116,7 @@ object ReportExport {
                         timeCell(row, 2, str(o, "check_in_at"), timeStyle)
                         timeCell(row, 3, str(o, "check_out_at"), timeStyle)
                         val hours = if (o.isNull("hours")) null else o.optDouble("hours")
-                        if (hours != null && !hours.isNaN()) {
+                        if (hours != null && hours.isFinite()) {
                             row.createCell(4).apply { setCellValue(hours); cellStyle = numStyle }
                             totalHours += hours
                             hoursRows++
@@ -151,8 +157,8 @@ object ReportExport {
                         val row = rowAt(r)
                         row.createCell(0).setCellValue(str(o, "title"))
                         row.createCell(1).setCellValue(str(o, "status"))
-                        timeCell(row, 2, str(o, "started_at"), timeStyle)
-                        timeCell(row, 3, str(o, "ended_at"), timeStyle)
+                        timeCell(row, 2, str(o, "started_at"), dateTimeStyle)
+                        timeCell(row, 3, str(o, "ended_at"), dateTimeStyle)
                         row.createCell(4).setCellValue(str(o, "review_note"))
                         r++
                     }
@@ -163,9 +169,14 @@ object ReportExport {
 
                 val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
                     ?: File(context.filesDir, "reports").apply { mkdirs() }
-                val stamp = SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date())
+                val stamp = SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date())
                 val file = File(dir, "sumago-report-$stamp.xlsx")
-                FileOutputStream(file).use { wb.write(it) }
+                val tmp = File(dir, "sumago-report-$stamp.tmp")
+                FileOutputStream(tmp).use { wb.write(it) }
+                if (!tmp.renameTo(file)) {
+                    tmp.copyTo(file, overwrite = true)
+                    tmp.delete()
+                }
                 Exported(file, days.length(), logs.length())
             } finally {
                 wb.close()
@@ -208,23 +219,14 @@ object ReportExport {
 
     private fun parseIso(value: String): Date? {
         if (value.isBlank()) return null
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-            "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd"
-        )
-        for (p in patterns) {
-            try {
-                val f = SimpleDateFormat(p, Locale.US)
-                f.isLenient = false
-                return f.parse(value)
-            } catch (_: Exception) {
-                // try the next shape
-            }
-        }
-        return null
+        return runCatching { Date.from(java.time.OffsetDateTime.parse(value).toInstant()) }.getOrNull()
+            ?: runCatching { Date.from(java.time.Instant.parse(value)) }.getOrNull()
+            ?: runCatching {
+                Date.from(java.time.LocalDateTime.parse(value).atZone(java.time.ZoneId.systemDefault()).toInstant())
+            }.getOrNull()
+            ?: runCatching {
+                Date.from(java.time.LocalDate.parse(value).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant())
+            }.getOrNull()
     }
 
     private fun nowLabel(): String =

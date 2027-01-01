@@ -23,6 +23,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +72,15 @@ fun Screen08AttendanceCalendar(
     val sp = FieldWorkTheme.spacing
     val t = FieldWorkTheme.type
     val showSkeleton = rememberDelayedLoading(isLoading)
+    var monthOffset by remember { mutableIntStateOf(0) }
+    val today = java.time.LocalDate.now()
+    val shownMonth = today.withDayOfMonth(1).plusMonths(monthOffset.toLong())
+    val shownPrefix = shownMonth.toString().take(7)
+    val monthPresentCount = dayStatus.count { (d, s) ->
+        d.startsWith(shownPrefix) && s?.lowercase() in setOf("checked_in", "checked_out", "present")
+    }
+    val monthLeaveCount = dayStatus.count { (d, s) -> d.startsWith(shownPrefix) && s?.lowercase() == "leave" }
+    val monthAbsentCount = dayStatus.count { (d, s) -> d.startsWith(shownPrefix) && s?.lowercase() == "absent" }
 
     Column(
         modifier = Modifier
@@ -78,7 +91,7 @@ fun Screen08AttendanceCalendar(
     ) {
         ScreenHeader(
             title = "Attendance",
-            subtitle = java.time.LocalDate.now().format(
+            subtitle = shownMonth.format(
                 java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.US)
             ),
             showBell = true,
@@ -90,31 +103,45 @@ fun Screen08AttendanceCalendar(
 
         Spacer(Modifier.height(4.dp))
 
-        // Group 1: Summary count tiles (real values unknown until history API exists)
+        // Group 1: Summary count tiles (real counts for the displayed month)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = sp.screenHorizontal),
             horizontalArrangement = Arrangement.spacedBy(sp.sibling)
         ) {
-            // No attendance history is wired yet, so the tiles show the mockup's structure with
-            // zeros rather than a different metric.
-            // Dark containers are neutral slate in the mockup, not the saturated light hues.
-            val presentBg = if (c.isDark) Color(0xFF34414C) else c.tileMint
-            val leaveBg = if (c.isDark) Color(0xFF45494B) else c.warningBg
-            val absentBg = if (c.isDark) Color(0xFF3D404B) else c.dangerBg
-            val presentFg = if (c.isDark) Color(0xFFBFEDD8) else c.onTileMint
-            val leaveFg = if (c.isDark) Color(0xFFE5BE7E) else c.warningText
-            val absentFg = if (c.isDark) Color(0xFFF0A9A3) else c.dangerText
+            val presentBg = if (c.isDark) c.tileMint else c.tileMint
+            val leaveBg = c.warningBg
+            val absentBg = c.dangerBg
+            val presentFg = if (c.isDark) c.onTileMint else c.onTileMint
+            val leaveFg = c.warningText
+            val absentFg = c.dangerText
+            val presentCountText = if (monthOffset == 0 && presentDays != null && monthPresentCount == 0) {
+                presentDays.toString()
+            } else {
+                monthPresentCount.toString()
+            }
             AttendanceTile(
                 "PRESENT",
-                presentDays?.toString() ?: "—",
-                "days",
+                presentCountText,
+                if (presentCountText == "1") "day" else "days",
                 "",
                 presentBg, presentFg, {}, Modifier.weight(1f)
             )
-            AttendanceTile("LEAVE", "—", "day", "", leaveBg, leaveFg, onLeaveClick, Modifier.weight(1f))
-            AttendanceTile("ABSENT", "—", "day", "", absentBg, absentFg, {}, Modifier.weight(1f))
+            AttendanceTile(
+                "LEAVE",
+                monthLeaveCount.toString(),
+                if (monthLeaveCount == 1) "day" else "days",
+                "",
+                leaveBg, leaveFg, onLeaveClick, Modifier.weight(1f)
+            )
+            AttendanceTile(
+                "ABSENT",
+                monthAbsentCount.toString(),
+                if (monthAbsentCount == 1) "day" else "days",
+                "",
+                absentBg, absentFg, {}, Modifier.weight(1f)
+            )
         }
 
         Spacer(Modifier.height(18.dp))
@@ -122,35 +149,46 @@ fun Screen08AttendanceCalendar(
         // Group 2: Month card with embedded legend
         GroupedCard(modifier = Modifier.padding(horizontal = sp.screenHorizontal)) {
             Column(modifier = Modifier.padding(sp.cardPadding)) {
-                val today = java.time.LocalDate.now()
-                val first = today.withDayOfMonth(1)
-                val monthLabel = first.format(
-                    java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.US)
-                )
+                val first = shownMonth
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = first.format(
-                            java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.US)
+                            java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.US)
                         ),
                         style = t.cardTitle.copy(color = c.ink),
                         modifier = Modifier.weight(1f)
                     )
-                    Icon(
-                        imageVector = AppIcons.ChevronLeft,
-                        contentDescription = "Previous month",
-                        tint = c.textMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Icon(
-                        imageVector = AppIcons.ChevronRight,
-                        contentDescription = "Next month",
-                        tint = c.textMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable { monthOffset -= 1 },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.ChevronLeft,
+                            contentDescription = "Previous month",
+                            tint = c.textMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable { monthOffset += 1 },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.ChevronRight,
+                            contentDescription = "Next month",
+                            tint = c.textMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(20.dp))   // header -> weekday row (measured)
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -158,7 +196,7 @@ fun Screen08AttendanceCalendar(
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                             Text(
                                 text = d,
-                                style = t.microLabel.copy(color = Color(0xFFA2A7B0), fontSize = 9.sp)
+                                style = t.microLabel.copy(color = c.textMuted, fontSize = 10.sp)
                             )
                         }
                     }
@@ -181,7 +219,7 @@ fun Screen08AttendanceCalendar(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (day in 1..days) {
-                                    val isToday = day == today.dayOfMonth
+                                    val isToday = monthOffset == 0 && day == today.dayOfMonth
                                     val isSunday = col == 6
                                     val shape = androidx.compose.foundation.shape.RoundedCornerShape(9.dp)
                                     // The grid is painted from the real attendance rows. Present is
@@ -230,10 +268,11 @@ fun Screen08AttendanceCalendar(
                 Spacer(Modifier.height(16.dp))   // grid -> divider
                 CardDivider()
                 Spacer(Modifier.height(4.dp))    // divider -> legend (measured 20 px low at 11 dp)
-                Row(
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     LegendDot("Present", presentMark(c.isDark))
                     LegendDot("Leave", leaveMark(c.isDark))

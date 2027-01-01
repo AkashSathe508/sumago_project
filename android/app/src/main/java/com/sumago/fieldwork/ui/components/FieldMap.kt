@@ -34,7 +34,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.sumago.fieldwork.BuildConfig
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 import android.graphics.Color
 import android.util.Log
@@ -201,11 +202,13 @@ fun FieldMap(
 ) {
     val c = FieldWorkTheme.colors
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    val dark = c.isDark
     val density = context.resources.displayMetrics.density
 
     val centreCb by rememberUpdatedState(onCentreChanged)
     val markersOn by rememberUpdatedState(showMarkers)
+    val currentDark by rememberUpdatedState(dark)
+    val lifecycleOwner = LocalLifecycleOwner.current
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleRef by remember { mutableStateOf<Style?>(null) }
     var styleReady by remember { mutableStateOf(false) }
@@ -221,9 +224,55 @@ fun FieldMap(
         MapView(context)
     }
 
-    DisposableEffect(Unit) {
+    fun configureStyle(map: MapLibreMap, useDark: Boolean) {
+        styleReady = false
+        styleRef = null
+        map.setStyle(Style.Builder().fromUri(LIBERTY_STYLE_URI)) { style ->
+            if (useDark) darkenMapStyle(style)
+            val iconsOn = useDark && SHOW_POI_ICONS
+            style.layers.forEach { l ->
+                if (l is SymbolLayer) {
+                    val img = runCatching { l.iconImage?.toString() }.getOrNull()
+                    if (img != null && img != "null" && img.isNotBlank()) {
+                        runCatching {
+                            l.setProperties(PropertyFactory.iconOpacity(if (iconsOn) 1f else 0f))
+                        }
+                    }
+                }
+            }
+            if (iconsOn) {
+                val redFree = redFreePoiIconExpression()
+                POI_ICON_LAYERS.forEach { lid ->
+                    runCatching {
+                        (style.getLayer(lid) as? SymbolLayer)?.setProperties(
+                            PropertyFactory.iconImage(redFree)
+                        )
+                    }
+                }
+            }
+            addMarkerLayers(style, useDark)
+            if (BuildConfig.DEBUG) {
+                runCatching {
+                    val visible = StringBuilder()
+                    var n = 0
+                    style.layers.forEach { l ->
+                        if (l is SymbolLayer && l.visibility?.value != "none") {
+                            n++
+                            visible.append(l.id).append('=').append(l.textColor?.value).append("; ")
+                        }
+                    }
+                    Log.i(TAG, "SYMBOLS dark=$useDark count=$n layers=${style.layers.size} :: $visible")
+                }.onFailure { Log.e(TAG, "symbol dump failed", it) }
+            }
+            styleRef = style
+            styleReady = true
+            updateMarkers(style, if (markersOn) points else emptyList(), selectedId)
+            applyCamera(map, points, bottomControlsPadding, density)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
         mapView.onCreate(null)
-        val owner = context as? LifecycleOwner
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
@@ -233,7 +282,7 @@ fun FieldMap(
                 else -> Unit
             }
         }
-        owner?.lifecycle?.addObserver(observer)
+        lifecycleOwner.lifecycle.addObserver(observer)
 
         mapView.getMapAsync { map ->
             map.uiSettings.isAttributionEnabled = false
@@ -246,78 +295,26 @@ fun FieldMap(
                 val target = map.cameraPosition?.target ?: return@addOnCameraIdleListener
                 centreCb?.invoke(target.latitude, target.longitude)
             }
-            map.setStyle(
-                Style.Builder().fromUri(LIBERTY_STYLE_URI)
-            ) { style ->
-                if (dark) darkenMapStyle(style)
-                val iconsOn = dark && SHOW_POI_ICONS
-                val iconLayerIds = ArrayList<String>()
-                style.layers.forEach { l ->
-                    if (l is SymbolLayer) {
-                        val img = runCatching { l.iconImage?.toString() }.getOrNull()
-                        if (img != null && img != "null" && img.isNotBlank()) {
-                            iconLayerIds.add(l.id)
-                            runCatching {
-                                l.setProperties(PropertyFactory.iconOpacity(if (iconsOn) 1f else 0f))
-                            }
-                        }
-                    }
-                }
-                if (iconsOn) {
-                    val redFree = redFreePoiIconExpression()
-                    POI_ICON_LAYERS.forEach { lid ->
-                        runCatching {
-                            (style.getLayer(lid) as? SymbolLayer)?.setProperties(
-                                PropertyFactory.iconImage(redFree)
-                            )
-                        }
-                    }
-                }
-                Log.i(TAG, "ICONLAYERS dark=$dark iconsOn=$iconsOn n=" + iconLayerIds.size + " ids=" + iconLayerIds.joinToString(","))
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    runCatching {
-                        val sb = StringBuilder()
-                        iconLayerIds.forEach { lid ->
-                            val l = style.getLayer(lid) as? SymbolLayer
-                            sb.append(lid).append("=op").append(l?.iconOpacity).append(' ')
-                        }
-                        Log.i(TAG, "ICONS after-4s iconsOn=$iconsOn :: $sb")
-                    }
-                }, 4000)
-                addMarkerLayers(style, dark)
-                runCatching {
-                    val visible = StringBuilder()
-                    var n = 0
-                    style.layers.forEach { l ->
-                        if (l is SymbolLayer && l.visibility?.value != "none") {
-                            n++
-                            visible.append(l.id).append('=').append(l.textColor?.value).append("; ")
-                        }
-                    }
-                    val bytes = context.assets.open("style_light.json").readBytes()
-                    val md5 = java.security.MessageDigest.getInstance("MD5").digest(bytes)
-                        .joinToString("") { "%02x".format(it) }
-                    Log.i(TAG, "MAPVIEWS created=" + mapViewsCreated)
-                    Log.i(TAG, "SYMBOLS dark=" + dark + " count=" + n + " layers=" + style.layers.size + " asset_md5=" + md5 + " :: " + visible)
-                }.onFailure { Log.e(TAG, "symbol dump failed", it) }
-                styleRef = style
-                styleReady = true
-                updateMarkers(style, if (markersOn) points else emptyList(), selectedId)
-                applyCamera(map, points, bottomControlsPadding, density)
-            }
         }
 
         onDispose {
-            owner?.lifecycle?.removeObserver(observer)
-            mapView.onStop()
-            mapView.onDestroy()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { mapView.onPause() }
+            runCatching { mapView.onStop() }
+            runCatching { mapView.onDestroy() }
             mapRef = null
             styleRef = null
             styleReady = false
         }
     }
 
-    LaunchedEffect(points, selectedId, styleReady) {
+    // Reload style in-place when theme changes without destroying MapView.
+    LaunchedEffect(dark, mapRef) {
+        val map = mapRef ?: return@LaunchedEffect
+        configureStyle(map, dark)
+    }
+
+    LaunchedEffect(points, selectedId, markersOn, styleReady) {
         val style = styleRef ?: return@LaunchedEffect
         updateMarkers(style, if (markersOn) points else emptyList(), selectedId)
     }
@@ -466,10 +463,15 @@ private fun applyCamera(map: MapLibreMap, points: List<MapPoint>, bottomPadding:
         else -> {
             val builder = LatLngBounds.Builder()
             points.forEach { builder.include(LatLng(it.latitude, it.longitude)) }
-            runCatching {
-                map.moveCamera(
-                    CameraUpdateFactory.newLatLngBounds(builder.build(), sidePx, topPx, sidePx, bottomPx)
-                )
+            val bounds = builder.build()
+            if (bounds.latitudeSpan < 0.0001 && bounds.longitudeSpan < 0.0001) {
+                map.moveCamera(CameraUpdateFactory.newCameraPosition(cameraPosition(points)))
+            } else {
+                runCatching {
+                    map.moveCamera(
+                        CameraUpdateFactory.newLatLngBounds(bounds, sidePx, topPx, sidePx, bottomPx)
+                    )
+                }
             }
         }
     }
@@ -521,8 +523,9 @@ private fun addMarkerLayers(style: Style, dark: Boolean) {
 }
 
 private fun updateMarkers(style: Style, points: List<MapPoint>, selectedId: String?) {
-    val source = style.getSourceAs<GeoJsonSource>(MARKER_SOURCE_ID) ?: return
-    source.setGeoJson(markerFeatures(points, selectedId))
+    if (!style.isFullyLoaded) return
+    val source = runCatching { style.getSourceAs<GeoJsonSource>(MARKER_SOURCE_ID) }.getOrNull() ?: return
+    runCatching { source.setGeoJson(markerFeatures(points, selectedId)) }
 }
 
 /** Walks every layer of the loaded style and applies the dark palette by layer id. */
