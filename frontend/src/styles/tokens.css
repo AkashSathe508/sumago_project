@@ -1,0 +1,62 @@
+/* Centralized Design Tokens — Module 3 (Helpdesk & Task Management) */
+
+:root {
+  /* Shell & Surfaces */
+  --color-sidebar: #203F50;
+  --color-sidebar-hover: rgba(255, 255, 255, 0.08);
+  --color-sidebar-active: #619DBF;
+  --color-bg-app: #F5F6F8;
+  --color-bg-card: #FFFFFF;
+  --color-bg-subtle: #F7F8FA;
+
+  /* Typography */
+  --color-text-primary: #17212B;
+  --color-text-secondary: #64748B;
+  --color-text-muted: #94A3B8;
+
+  /* Borders & Elevation */
+  --color-border: #E2E5E9;
+  --color-border-subtle: #EEF1F4;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.03);
+
+  /* Brand & Interactive */
+  --color-module-badge: #2B6789;
+  --color-link: #3B82B0;
+  --color-link-hover: #256085;
+  --color-tab-underline: #468AB5;
+
+  /* Semantic Status & KPI Accents */
+  --color-open: #E66B6B;
+  --color-open-bg: #FBEAEA;
+  --color-open-text: #C44B4B;
+
+  --color-in-progress: #599BC9;
+  --color-in-progress-bg: #E6F2FA;
+  --color-in-progress-text: #3477A3;
+
+  --color-resolved: #69BE78;
+  --color-resolved-bg: #E7F6EA;
+  --color-resolved-text: #3D8C4D;
+
+  --color-task: #9872B4;
+  --color-task-bg: #F1EAF7;
+  --color-task-text: #7A5498;
+
+  /* Priority Accents */
+  --color-priority-medium: #E0A83A;
+  --color-priority-medium-bg: #FDF3D7;
+  --color-priority-medium-text: #A57518;
+
+  --color-priority-urgent: #DC2626;
+  --color-priority-urgent-bg: #FEE2E2;
+  --color-priority-urgent-text: #B91C1C;
+
+  /* Chart Series */
+  --color-chart-assigned: #8BAAC9;
+  --color-chart-completed: #9872B4;
+  --color-chart-grid: #EDF0F4;
+
+  /* Radius */
+  --radius-card: 12px;
+  --radius-control: 8px;
+}
