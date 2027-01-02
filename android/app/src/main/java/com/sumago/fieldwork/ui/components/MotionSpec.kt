@@ -11,20 +11,37 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import kotlinx.coroutines.launch
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.sumago.fieldwork.ui.theme.FieldWorkTheme
+import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * The motion numbers from the spec, in one place so every screen moves the same way.
@@ -103,14 +120,16 @@ fun Modifier.staggerIn(index: Int, animate: Boolean): Modifier {
 }
 
 /**
- * Item 16: a quiet change lands in its own slot. 250ms, scale 0.6 to 1, alpha 0 to 1, then one
- * 120ms flash of 8 percent tint. It never travels across the screen.
+ * Item 16 (Change blindness): a quiet change lands in its own slot. 250ms scale 0.6 -> 1,
+ * alpha 0 -> 1, plus a subtle fading accent tint flash so the eye catches the update.
  */
 @Composable
 fun Modifier.quietAppear(key: Any?): Modifier {
     val animationsOn = rememberAnimationsEnabled()
+    val tintColor = FieldWorkTheme.colors.accent
     val scale = remember(key) { Animatable(if (animationsOn) 0.6f else 1f) }
     val alpha = remember(key) { Animatable(if (animationsOn) 0f else 1f) }
+    val flash = remember(key) { Animatable(0f) }
     LaunchedEffect(key) {
         if (animationsOn) {
             kotlinx.coroutines.coroutineScope {
@@ -120,16 +139,27 @@ fun Modifier.quietAppear(key: Any?): Modifier {
                 launch {
                     alpha.animateTo(1f, tween(durationMillis = 250, easing = Motion.StandardDecelerate))
                 }
+                launch {
+                    flash.animateTo(0.20f, tween(durationMillis = 120))
+                    flash.animateTo(0f, tween(durationMillis = 280, easing = Motion.StandardDecelerate))
+                }
             }
         } else {
-            scale.snapTo(1f); alpha.snapTo(1f)
+            scale.snapTo(1f); alpha.snapTo(1f); flash.snapTo(0f)
         }
     }
-    return this.graphicsLayer {
-        scaleX = scale.value
-        scaleY = scale.value
-        this.alpha = alpha.value
-    }
+    return this
+        .graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+            this.alpha = alpha.value
+        }
+        .drawWithContent {
+            drawContent()
+            if (flash.value > 0.005f) {
+                drawRect(color = tintColor.copy(alpha = flash.value))
+            }
+        }
 }
 
 /**
@@ -160,8 +190,8 @@ fun Modifier.growFromOrigin(
 }
 
 /**
- * Item 8: squash on impact for primary buttons. 90ms down to scaleX 1.03 / scaleY 0.97, 180ms back.
- * The visual is capped at 3 percent; the touch region is never scaled.
+ * Squash & stretch + interruptible spring physics for pressable buttons.
+ * Releasing or cancelling mid-press preserves velocity cleanly without snapping.
  */
 @Composable
 fun Modifier.squashPress(interactionSource: MutableInteractionSource): Modifier {
@@ -172,15 +202,146 @@ fun Modifier.squashPress(interactionSource: MutableInteractionSource): Modifier 
         if (!animationsOn) {
             press.snapTo(0f)
         } else if (pressed) {
-            press.animateTo(1f, tween(durationMillis = Motion.PRESS_DOWN_MS, easing = Motion.Standard))
+            press.animateTo(
+                1f,
+                spring(dampingRatio = Motion.PRESS_DAMPING, stiffness = Motion.PRESS_STIFFNESS)
+            )
         } else {
-            press.animateTo(0f, tween(durationMillis = Motion.PRESS_UP_MS, easing = Motion.Standard))
+            press.animateTo(
+                0f,
+                spring(dampingRatio = Motion.BOUNCE_DAMPING, stiffness = Motion.BOUNCE_STIFFNESS)
+            )
         }
     }
     return this.graphicsLayer {
-        scaleX = 1f + 0.03f * press.value
-        scaleY = 1f - 0.03f * press.value
+        scaleX = 1f + 0.035f * press.value
+        scaleY = 1f - 0.035f * press.value
     }
+}
+
+/**
+ * Decaying horizontal shake for rejected / invalid form submissions (e.g. wrong password).
+ * Increment [trigger] on every failure so repeated rejections always replay the shake.
+ */
+@Composable
+fun Modifier.errorShake(trigger: Int, amplitudeDp: Float = 12f): Modifier {
+    val animationsOn = rememberAnimationsEnabled()
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(trigger) {
+        if (trigger > 0 && animationsOn) {
+            shake.snapTo(0f)
+            shake.animateTo(1f, tween(durationMillis = 420))
+            shake.snapTo(0f)
+        }
+    }
+    return this.graphicsLayer {
+        if (shake.value > 0f) {
+            val t = shake.value
+            val wave = sin(t * 5.0 * PI).toFloat()
+            translationX = wave * amplitudeDp.dp.toPx() * (1f - t)
+        }
+    }
+}
+
+/**
+ * Soft rubber-banding vertical overscroll: pulling past the top or bottom edge gently
+ * stretches/translates the content and springs back smoothly on release.
+ */
+@Composable
+fun Modifier.rubberBand(maxPullPx: Float = 72f): Modifier {
+    val animationsOn = rememberAnimationsEnabled()
+    if (!animationsOn) return this
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+
+    val connection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    val resistance = 0.28f
+                    val next = (offset.value + available.y * resistance).coerceIn(-maxPullPx, maxPullPx)
+                    scope.launch { offset.snapTo(next) }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (offset.value != 0f) {
+                    offset.animateTo(
+                        0f,
+                        spring(dampingRatio = 0.65f, stiffness = 360f)
+                    )
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+    return this
+        .nestedScroll(connection)
+        .graphicsLayer {
+            translationY = offset.value
+        }
+}
+
+/**
+ * Fling-to-dismiss sheet gesture: even a short downward flick above [velocityThresholdPx]
+ * closes the sheet smoothly instead of snapping back.
+ */
+@Composable
+fun Modifier.flingToDismiss(
+    velocityThresholdPx: Float = 1400f,
+    distanceThresholdPx: Float = 180f,
+    onDismiss: () -> Unit
+): Modifier {
+    val scope = rememberCoroutineScope()
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val offsetY = remember { Animatable(0f) }
+
+    return this
+        .pointerInput(Unit) {
+            val tracker = VelocityTracker()
+            detectVerticalDragGestures(
+                onDragStart = {
+                    tracker.resetTracking()
+                    dragY = offsetY.value
+                },
+                onVerticalDrag = { change, dragAmount ->
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    val next = (dragY + dragAmount).coerceAtLeast(0f)
+                    dragY = next
+                    if (next > 0f) {
+                        change.consume()
+                        scope.launch { offsetY.snapTo(next) }
+                    }
+                },
+                onDragEnd = {
+                    val velY = tracker.calculateVelocity().y
+                    if (velY >= velocityThresholdPx || dragY >= distanceThresholdPx) {
+                        scope.launch {
+                            offsetY.animateTo(600f, tween(durationMillis = 180, easing = Motion.StandardAccelerate))
+                            onDismiss()
+                            offsetY.snapTo(0f)
+                        }
+                    } else {
+                        scope.launch {
+                            offsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 420f))
+                        }
+                    }
+                },
+                onDragCancel = {
+                    scope.launch {
+                        offsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 420f))
+                    }
+                }
+            )
+        }
+        .graphicsLayer {
+            translationY = offsetY.value
+        }
 }
 
 /**

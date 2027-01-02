@@ -42,6 +42,8 @@ import com.sumago.fieldwork.ui.components.ScreenBottomCta
 import com.sumago.fieldwork.ui.components.ScreenHeader
 import com.sumago.fieldwork.ui.components.SegmentedControl
 import com.sumago.fieldwork.ui.components.StatusChip
+import com.sumago.fieldwork.ui.components.rubberBand
+import com.sumago.fieldwork.ui.components.staggerIn
 import com.sumago.fieldwork.ui.components.workLogStatusIsApproved
 import com.sumago.fieldwork.ui.components.workLogStatusLabel
 import com.sumago.fieldwork.ui.components.workLogStatusTone
@@ -201,6 +203,7 @@ fun Screen06WorkLogList(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .rubberBand()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
         ) {
@@ -220,7 +223,9 @@ fun Screen06WorkLogList(
                 )
             } else {
                 shown.forEachIndexed { idx, entry ->
-                    WorkLogCard(entry = entry)
+                    Box(modifier = Modifier.staggerIn(idx, animate = true)) {
+                        WorkLogCard(entry = entry)
+                    }
                     if (idx < shown.lastIndex) Spacer(Modifier.height(22.dp))  // card -> card
                 }
             }

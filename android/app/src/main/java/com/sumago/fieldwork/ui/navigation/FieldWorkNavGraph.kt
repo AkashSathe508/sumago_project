@@ -298,6 +298,8 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     var restoringSession by remember { mutableStateOf(true) }
     var offlineBoot by remember { mutableStateOf(false) }
     var bootAttempt by remember { mutableIntStateOf(0) }
+    var splashIntroDone by remember { mutableStateOf(false) }
+    var playSplashToSignIn by remember { mutableStateOf(true) }
     var currentTab by remember { mutableStateOf(if (CAPTURE_ROUTE != null) BottomTab.More else BottomTab.Today) }
     var unsavedDirty by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
@@ -414,7 +416,10 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     // them back to the auth screen. Only "no stored session at all" goes to sign-in.
     // The chosen language is restored from prefs before anything renders.
     val languageContext = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) { com.sumago.fieldwork.data.Language.attach(languageContext) }
+    LaunchedEffect(Unit) {
+        com.sumago.fieldwork.data.Language.attach(languageContext)
+        com.sumago.fieldwork.ui.components.SumagoHaptics.attach(languageContext)
+    }
 
     LaunchedEffect(bootAttempt) {
         restoringSession = true
@@ -651,55 +656,37 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
     val appScrim = FieldWorkTheme.colors.scrim
 
     val currentAuth = authRoute
-    if (restoringSession || offlineBoot) {
-        // Splash gate: the app's own mark while the stored session resolves. It is driven by
-        // restoringSession, not a timer, so it hands off the instant restore returns.
-        val rc = FieldWorkTheme.colors
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(androidx.compose.ui.graphics.Color(0xFFB8DDFA)),
-            contentAlignment = androidx.compose.ui.Alignment.Center
-        ) {
-            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-                // The logo sits straight on the splash background: no plate, no card. The
-                // background is the splash blue in both themes so the white top of the sphere
-                // stays visible.
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(id = com.sumago.fieldwork.R.drawable.sumago_logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(120.dp)
-                )
-                androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
-                Text(
-                    text = "Sumago",
-                    style = androidx.compose.ui.text.TextStyle(
-                        // The splash background is the light blue in both themes, so the wordmark
-                        // is the light theme's ink in both. It must not follow the dark theme's ink.
-                        color = androidx.compose.ui.graphics.Color(0xFF16233A),
-                        fontSize = 30.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        letterSpacing = (-1.05).sp
+    val showColdSplash = restoringSession || offlineBoot || (currentAuth == null && !splashIntroDone && animationsOn)
+    if (showColdSplash || currentAuth == Route.SignInPassword) {
+        if (currentAuth != null && currentAuth != Route.SignInPassword) {
+            // handled below
+        } else {
+            val isStillBooting = restoringSession || (!splashIntroDone && animationsOn && !offlineBoot)
+            com.sumago.fieldwork.ui.screens.SumagoSplashToSignIn(
+                isResolving = isStillBooting,
+                isOffline = offlineBoot,
+                showSignIn = !restoringSession && !offlineBoot && currentAuth == Route.SignInPassword,
+                playSplashIntro = playSplashToSignIn,
+                onRetry = { bootAttempt++ },
+                onSplashIntroFinished = { splashIntroDone = true },
+                onSignIn = {
+                    android.util.Log.i(
+                        "SumagoBoot",
+                        "afterSignIn stored=" + runCatching {
+                            com.sumago.fieldwork.data.Supabase.client.auth.currentSessionOrNull() != null
+                        }.getOrNull()
                     )
-                )
-                if (offlineBoot) {
-                    Text(
-                        text = "Can't reach Sumago right now",
-                        // Splash background is always light blue #B8DDFA, so use dark ink in both themes.
-                        style = FieldWorkTheme.type.support.copy(color = androidx.compose.ui.graphics.Color(0xFF3D4E68))
-                    )
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
-                    androidx.compose.material3.TextButton(onClick = { bootAttempt++ }) {
-                        Text(
-                            text = "Try again",
-                            style = FieldWorkTheme.type.rowTitle.copy(color = androidx.compose.ui.graphics.Color(0xFF1D6EA8))
-                        )
-                    }
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                    playSplashToSignIn = false
+                    FieldRepository.seedFromSession()
+                    resetToHome()
+                },
+                onForgotPassword = {
+                    playSplashToSignIn = false
+                    authRoute = Route.OtpLogin
                 }
-            }
+            )
+            return
         }
-        return
     }
 
     if (currentAuth != null) {
@@ -711,7 +698,6 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                 events.collect { event: BackEventCompat ->
                     if (!started) {
                         started = true
-                        com.sumago.fieldwork.ui.components.SumagoHaptics.gestureStart(rootView)
                     }
                     authBackEdge = event.swipeEdge
                     authBackProgress = if (animationsOn) event.progress else 0f
@@ -793,7 +779,6 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
             events.collect { event: BackEventCompat ->
                 if (!started) {
                     started = true
-                    com.sumago.fieldwork.ui.components.SumagoHaptics.gestureStart(rootView)
                 }
                 backSwipeEdge = event.swipeEdge
                 backProgress = if (animationsOn) event.progress else 0f
@@ -1494,6 +1479,7 @@ fun FieldWorkNavGraph(captureRouteKey: String? = null) {
                                 onSignOutClick = {
                                     scope.launch {
                                         Session.signOut(appContext)
+                                        playSplashToSignIn = false
                                         authRoute = Route.SignInPassword
                                     }
                                 }

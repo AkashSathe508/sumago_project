@@ -57,7 +57,9 @@ import com.sumago.fieldwork.ui.components.SkeletonCardList
 import com.sumago.fieldwork.ui.components.StatusChip
 import com.sumago.fieldwork.ui.components.SumagoAlert
 import com.sumago.fieldwork.ui.components.SumagoAlertVariant
+import com.sumago.fieldwork.ui.components.growFromOrigin
 import com.sumago.fieldwork.ui.components.rememberDelayedLoading
+import com.sumago.fieldwork.ui.components.rubberBand
 import com.sumago.fieldwork.ui.components.sumagoPressScale
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
@@ -133,6 +135,7 @@ fun Screen02HomeToday(
             .fillMaxSize()
             .background(c.background)
             .safeTopInset()
+            .rubberBand()
             .verticalScroll(rememberScrollState())
     ) {
         ScreenHeader(
@@ -155,6 +158,7 @@ fun Screen02HomeToday(
                 modifier = Modifier
                     .padding(horizontal = sp.screenHorizontal)
                     .padding(bottom = sp.sibling)
+                    .growFromOrigin(origin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f))
             )
         } else if (deviceLocationOff) {
             SumagoAlert(
@@ -166,6 +170,7 @@ fun Screen02HomeToday(
                 modifier = Modifier
                     .padding(horizontal = sp.screenHorizontal)
                     .padding(bottom = sp.sibling)
+                    .growFromOrigin(origin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f))
             )
         }
 

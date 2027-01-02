@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark-mode counterpart of values-v31/themes.xml: the platform splash window is painted the
-         splash colour with a transparent icon, exactly as in light mode, so no app icon shows
-         before the app's own splash. -->
-    <style name="Theme.SumagoFieldWork" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.SumagoFieldWork" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/splash_background</item>
         <item name="android:windowSplashScreenBackground">@color/splash_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>

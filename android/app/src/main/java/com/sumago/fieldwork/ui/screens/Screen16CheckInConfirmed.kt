@@ -106,14 +106,17 @@ fun Screen16CheckInConfirmed(
             val animationsOn = com.sumago.fieldwork.ui.components.rememberAnimationsEnabled()
             val scale = remember { androidx.compose.animation.core.Animatable(1f) }
             val ring = remember { androidx.compose.animation.core.Animatable(0f) }
-            val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val view = androidx.compose.ui.platform.LocalView.current
             LaunchedEffect(Unit) {
                 if (animationsOn) {
-                    runCatching {
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    }
+                    com.sumago.fieldwork.ui.components.SumagoHaptics.celebrate(view)
+                    // Anticipation wind-up before the exaggerated celebration pop.
                     scale.animateTo(
-                        1.08f,
+                        0.90f,
+                        androidx.compose.animation.core.tween(85, easing = com.sumago.fieldwork.ui.components.Motion.StandardAccelerate)
+                    )
+                    scale.animateTo(
+                        1.12f,
                         androidx.compose.animation.core.spring(
                             dampingRatio = com.sumago.fieldwork.ui.components.Motion.BOUNCE_DAMPING,
                             stiffness = com.sumago.fieldwork.ui.components.Motion.BOUNCE_STIFFNESS
@@ -121,7 +124,7 @@ fun Screen16CheckInConfirmed(
                     )
                     scale.animateTo(
                         1f,
-                        androidx.compose.animation.core.tween(300, easing = com.sumago.fieldwork.ui.components.Motion.EmphasizedDecelerate)
+                        androidx.compose.animation.core.tween(280, easing = com.sumago.fieldwork.ui.components.Motion.EmphasizedDecelerate)
                     )
                 }
                 ring.snapTo(0f)

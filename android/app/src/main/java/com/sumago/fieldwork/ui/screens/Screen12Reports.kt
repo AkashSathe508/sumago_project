@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.sumago.fieldwork.ui.components.safeTopInset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,10 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +41,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.ui.components.AppIcons
 import com.sumago.fieldwork.ui.components.ScreenHeader
+import com.sumago.fieldwork.ui.components.rubberBand
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
+import kotlinx.coroutines.launch
 
 /** One employee line in the report table. UI model only; no employee table exists to select. */
 data class ReportRowUi(
@@ -83,13 +84,16 @@ fun Screen12Reports(
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
-    var tab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Attendance", "Work", "Hours")
-    val activeRows = when (tab) {
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+    val scope = rememberCoroutineScope()
+    val tab = pagerState.currentPage
+    fun rowsFor(idx: Int) = when (idx) {
         1 -> workRows
         2 -> hoursRows
         else -> rows
     }
+    val activeRows = rowsFor(tab)
 
     Column(
         modifier = Modifier
@@ -110,6 +114,7 @@ fun Screen12Reports(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .rubberBand()
                 .verticalScroll(rememberScrollState())
         ) {
             Spacer(Modifier.height(20.dp))      // header -> segmented
@@ -117,7 +122,9 @@ fun Screen12Reports(
                 com.sumago.fieldwork.ui.components.SegmentedControl(
                     options = tabs,
                     selectedIndex = tab,
-                    onSelect = { tab = it }
+                    onSelect = { target ->
+                        scope.launch { pagerState.animateScrollToPage(target) }
+                    }
                 )
             }
 
@@ -173,60 +180,66 @@ fun Screen12Reports(
                 )
             }
 
-            Spacer(Modifier.height(12.dp))      // label -> rows card
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
-                color = c.surface,
-                border = BorderStroke(1.dp, c.border)
-            ) {
-                if (activeRows.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 26.dp)
-                    ) {
-                        Text(
-                            text = "No reports available yet",
-                            style = t.rowTitle.copy(color = c.textMuted)
-                        )
-                    }
-                } else {
-                    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
-                        activeRows.forEachIndexed { idx, row ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = row.name,
-                                        style = t.rowTitle.copy(color = c.ink),
-                                        maxLines = 1
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = row.metaLine,
-                                        style = t.meta.copy(fontSize = 11.sp, color = c.textMuted),
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = if (tab == 1) "" else "${row.percent}%",
-                                    style = t.rowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(700), color = c.ink)
-                                )
-                            }
-                            if (idx < activeRows.lastIndex) {
-                                Box(
+            Spacer(Modifier.height(12.dp))      // label -> snapping pager cards
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth()
+            ) { page ->
+                val pageRows = rowsFor(page)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(FieldWorkTheme.radii.lg),
+                    color = c.surface,
+                    border = BorderStroke(1.dp, c.border)
+                ) {
+                    if (pageRows.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 26.dp)
+                        ) {
+                            Text(
+                                text = "No reports available yet",
+                                style = t.rowTitle.copy(color = c.textMuted)
+                            )
+                        }
+                    } else {
+                        Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                            pageRows.forEachIndexed { idx, row ->
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(1.dp)
-                                        .background(c.divider)
-                                )
+                                        .height(56.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = row.name,
+                                            style = t.rowTitle.copy(color = c.ink),
+                                            maxLines = 1
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = row.metaLine,
+                                            style = t.meta.copy(fontSize = 11.sp, color = c.textMuted),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Text(
+                                        text = if (page == 1) "" else "${row.percent}%",
+                                        style = t.rowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(700), color = c.ink)
+                                    )
+                                }
+                                if (idx < pageRows.lastIndex) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(1.dp)
+                                            .background(c.divider)
+                                    )
+                                }
                             }
                         }
                     }

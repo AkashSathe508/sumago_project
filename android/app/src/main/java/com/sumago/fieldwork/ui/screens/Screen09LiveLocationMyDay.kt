@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.ui.components.AppIcons
+import com.sumago.fieldwork.ui.components.flingToDismiss
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
 /**
@@ -122,7 +123,9 @@ fun Screen09LiveLocationMyDay(
             Spacer(Modifier.weight(1f))
 
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .flingToDismiss(onDismiss = onBack),
                 shape = RoundedCornerShape(
                     topStart = FieldWorkTheme.radii.sheet,
                     topEnd = FieldWorkTheme.radii.sheet

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches DarkFieldWorkColors.background so dark cold-start splash blends with no flash. -->
+    <color name="splash_background">#1B2634</color>
+</resources>

@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Same launch theme as values/themes.xml. The splash background is the light blue in both
-         themes, so the window background must be the same colour in dark mode too, or the window
-         flashes the platform default before the app's own splash draws. -->
-    <style name="Theme.SumagoFieldWork" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.SumagoFieldWork" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/splash_background</item>
     </style>
 </resources>

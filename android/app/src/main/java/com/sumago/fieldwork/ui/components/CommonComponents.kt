@@ -592,12 +592,17 @@ fun PrimaryButton(
     val interactionSource = remember { MutableInteractionSource() }
 
     val btnHeight = FieldWorkTheme.spacing.buttonHeight
+    // Interruptible spring morph: button smoothly becomes a circle spinner while preserving velocity.
     val collapsed by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (loading && animationsOn) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = Motion.UTILITY_LONG_MS,
-            easing = Motion.Standard
-        ),
+        animationSpec = if (animationsOn) {
+            androidx.compose.animation.core.spring(
+                dampingRatio = Motion.SETTLE_DAMPING,
+                stiffness = Motion.SETTLE_STIFFNESS
+            )
+        } else {
+            androidx.compose.animation.core.snap()
+        },
         label = "collapse"
     )
     val labelAlpha by androidx.compose.animation.core.animateFloatAsState(
@@ -695,10 +700,12 @@ fun SecondaryButton(
         modifier = modifier
             .fillMaxWidth()
             .height(FieldWorkTheme.spacing.buttonHeight)
-            .sumagoPressScale(interactionSource, pressedScale = 0.98f)
+            .squashPress(interactionSource)
             .clip(RoundedCornerShape(FieldWorkTheme.radii.md))
             .clickable(
                 enabled = enabled,
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
                 role = Role.Button,
                 onClick = {
                     SumagoHaptics.click(view)
@@ -821,10 +828,7 @@ fun FieldWorkBottomBar(
                         .selectable(
                             selected = selected,
                             role = Role.Tab,
-                            onClick = {
-                                if (tab != selectedTab) SumagoHaptics.tick(view)
-                                onTabSelected(tab)
-                            }
+                            onClick = { onTabSelected(tab) }
                         )
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

@@ -1,5 +1,6 @@
 package com.sumago.fieldwork.ui.components
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -26,13 +27,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 import kotlinx.coroutines.delay
 
 /**
- * Delays showing a skeleton for 300ms so fast responses never flash placeholders (Item 1).
+ * Delays showing a skeleton for 300ms so fast responses never flash placeholders (Doherty threshold).
  */
 @Composable
 fun rememberDelayedLoading(loading: Boolean, delayMs: Long = 300L): Boolean {
@@ -48,6 +51,9 @@ fun rememberDelayedLoading(loading: Boolean, delayMs: Long = 300L): Boolean {
     return visible
 }
 
+/**
+ * Theme-aware shimmer wireframe block (replaces flat pulse / spinners for loading shapes).
+ */
 @Composable
 fun SkeletonBlock(
     modifier: Modifier = Modifier,
@@ -56,28 +62,39 @@ fun SkeletonBlock(
 ) {
     val c = FieldWorkTheme.colors
     val animationsOn = rememberAnimationsEnabled()
-    val alpha = if (animationsOn) {
-        val transition = rememberInfiniteTransition(label = "skeleton")
-        val value by transition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 0.65f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = SumagoMotion.StandardEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "skeletonAlpha"
+    val base = if (c.isDark) c.ink.copy(alpha = 0.09f) else c.ink.copy(alpha = 0.07f)
+    val highlight = if (c.isDark) c.ink.copy(alpha = 0.20f) else c.ink.copy(alpha = 0.14f)
+
+    if (!animationsOn) {
+        Box(
+            modifier = modifier
+                .height(height)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(base)
         )
-        value
-    } else {
-        0.5f
+        return
     }
 
-    val base = if (c.isDark) c.ink.copy(alpha = 0.14f) else c.ink.copy(alpha = 0.10f)
+    val transition = rememberInfiniteTransition(label = "skeletonShimmer")
+    val shift by transition.animateFloat(
+        initialValue = -400f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerX"
+    )
+    val brush = Brush.linearGradient(
+        colors = listOf(base, highlight, base),
+        start = Offset(shift, 0f),
+        end = Offset(shift + 360f, 120f)
+    )
     Box(
         modifier = modifier
             .height(height)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(base.copy(alpha = base.alpha * alpha * 2f))
+            .background(brush)
     )
 }
 

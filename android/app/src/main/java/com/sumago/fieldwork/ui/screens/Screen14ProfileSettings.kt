@@ -24,6 +24,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.sumago.fieldwork.data.SessionUi
 import com.sumago.fieldwork.ui.components.AppIcons
 import com.sumago.fieldwork.ui.components.SegmentedControl
+import com.sumago.fieldwork.ui.components.rubberBand
 import com.sumago.fieldwork.ui.theme.FieldWorkTheme
 
 /**
@@ -70,7 +73,10 @@ fun Screen14ProfileSettings(
 ) {
     val c = FieldWorkTheme.colors
     val t = FieldWorkTheme.type
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     var langIdx by remember { mutableIntStateOf(com.sumago.fieldwork.data.Language.index) }
+    val hapticsEnabled = com.sumago.fieldwork.ui.components.SumagoHaptics.enabled
     var showAbout by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
 
@@ -119,6 +125,7 @@ fun Screen14ProfileSettings(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .rubberBand()
                 .verticalScroll(rememberScrollState())
         ) {
             Row(
@@ -240,6 +247,51 @@ fun Screen14ProfileSettings(
                         title = com.sumago.fieldwork.data.Language.t("notifications"),
                         onClick = onNotificationsClick
                     )
+                    RowDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 68.dp)
+                            .clickable {
+                                val next = !hapticsEnabled
+                                com.sumago.fieldwork.ui.components.SumagoHaptics.setEnabled(context, next)
+                                if (next) com.sumago.fieldwork.ui.components.SumagoHaptics.toggle(view, true)
+                            }
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(c.tileMint),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(AppIcons.Check, null, tint = c.onTileMint, modifier = Modifier.size(17.dp))
+                        }
+                        Spacer(Modifier.width(13.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Haptics", style = t.rowTitle.copy(color = c.ink))
+                            Text(
+                                text = "In-app vibration feedback",
+                                style = t.meta.copy(fontSize = 11.sp, color = c.textMuted)
+                            )
+                        }
+                        Switch(
+                            checked = hapticsEnabled,
+                            onCheckedChange = { next ->
+                                com.sumago.fieldwork.ui.components.SumagoHaptics.setEnabled(context, next)
+                                if (next) com.sumago.fieldwork.ui.components.SumagoHaptics.toggle(view, true)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onAccent,
+                                checkedTrackColor = c.accent,
+                                uncheckedThumbColor = c.textMuted,
+                                uncheckedTrackColor = c.surfaceVariant,
+                                uncheckedBorderColor = c.controlBorder
+                            )
+                        )
+                    }
                     RowDivider()
                     SettingRow(
                         icon = AppIcons.Lock,

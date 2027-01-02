@@ -51,6 +51,21 @@ val PlexMonoFamily = FontFamily(
     Font(R.font.ibm_plex_mono_medium, FontWeight(600))
 )
 
+// Company website brand typeface (sumagoinfotech.com, SIL OFL 1.1 in res/raw).
+private fun lexendInstance(weight: Int) = Font(
+    resId = R.font.lexend_deca_variable,
+    weight = FontWeight(weight),
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight))
+)
+
+val LexendDecaFamily = FontFamily(
+    lexendInstance(400),
+    lexendInstance(500),
+    lexendInstance(600),
+    lexendInstance(700),
+    lexendInstance(800)
+)
+
 @Immutable
 data class FieldWorkColors(
     val isDark: Boolean,

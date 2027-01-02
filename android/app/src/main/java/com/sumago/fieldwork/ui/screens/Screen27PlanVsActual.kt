@@ -281,7 +281,7 @@ private fun Stat(label: String, value: String) {
             )
         )
         Spacer(Modifier.height(4.dp))
-        Text(
+        com.sumago.fieldwork.ui.components.RollingText(
             text = value,
             style = t.heroFigure.copy(fontSize = 22.sp, color = c.ink)
         )

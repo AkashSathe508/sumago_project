@@ -125,7 +125,7 @@ fun Screen25LeaveList(
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
+                        com.sumago.fieldwork.ui.components.RollingText(
                             text = "${casualLeft ?: "—"}",
                             style = t.screenTitle.copy(fontSize = 30.sp, lineHeight = 34.sp, color = c.onTileLilac)
                         )

@@ -180,7 +180,7 @@ fun Screen04CheckOutHours(
                         )
                         Spacer(Modifier.height(5.dp))
                     }
-                    Text(
+                    com.sumago.fieldwork.ui.components.RollingText(
                         text = hoursLabel ?: "0h 00m",
                         style = t.screenTitle.copy(
                             fontSize = 46.sp,
